@@ -1,0 +1,25 @@
+[package]
+name = "rsmap-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+rsmap-http.workspace = true
+rsmap-payloads.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+regex.workspace = true
+url.workspace = true
+serde = { workspace = true }
+serde_json.workspace = true
+rand.workspace = true
+once_cell.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros", "time"] }
+wiremock = "0.6"
