@@ -1,3 +1,7 @@
 /target
 **/*.rs.bk
 Cargo.lock.orig
+
+# Local-only session notes (not shared)
+/CLAUDE.md
+/HANDOFF.md
