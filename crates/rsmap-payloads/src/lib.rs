@@ -6,6 +6,7 @@
 //! encoded as typed Rust tables (MySQL-first). Later phases can grow these
 //! tables or load them from sqlmap's XML, without touching the engine.
 
+pub mod dialect;
 pub mod errors;
 pub mod generic;
 pub mod mysql;

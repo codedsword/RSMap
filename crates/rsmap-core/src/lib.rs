@@ -6,13 +6,19 @@
 //! over [`run_detection`].
 
 pub mod detect;
+pub mod enumerate;
+pub mod extract;
 pub mod fingerprint;
 pub mod model;
 pub mod parse;
 pub mod techniques;
 
 pub use detect::{DetectCtx, MatchOpts};
-pub use model::{Dbms, DetectionReport, InjectionPoint, Parameter, Place, Target, Technique};
+pub use enumerate::EnumRequest;
+pub use model::{
+    Dbms, DetectionReport, DumpTable, EnumReport, InjectionPoint, Parameter, Place, TableColumns,
+    Target, Technique,
+};
 pub use parse::{target_from_args, target_from_request_file, TargetArgs};
 
 use anyhow::Result;
@@ -20,6 +26,11 @@ use anyhow::Result;
 /// Convenience entry point: run detection with an already-built context.
 pub async fn run_detection(ctx: &DetectCtx) -> Result<DetectionReport> {
     detect::run(ctx).await
+}
+
+/// Convenience entry point: run enumeration/extraction (v0.2).
+pub async fn run_enumeration(ctx: &DetectCtx, req: &EnumRequest) -> Result<EnumReport> {
+    enumerate::run(ctx, req).await
 }
 
 /// The default technique set (boolean, error, UNION, time) in sqlmap order.

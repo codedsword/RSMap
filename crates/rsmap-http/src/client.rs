@@ -103,7 +103,7 @@ impl Default for EngineConfig {
             delay: Duration::ZERO,
             follow_redirects: true,
             // A generic client string: never leak the operator's identity.
-            user_agent: "RSMap/0.1".to_string(),
+            user_agent: "RSMap/0.2".to_string(),
             proxy: None,
         }
     }

@@ -56,6 +56,22 @@ pub fn union_nulls(cols: usize, marker_at: Option<usize>, marker: &str) -> Strin
     format!(" UNION ALL SELECT {}", fields.join(","))
 }
 
+/// A `UNION ALL SELECT NULL,<expr>,NULL` probe with `cols` columns, placing the
+/// arbitrary SQL expression `expr` (not a quoted literal) at `expr_at`. Used by
+/// the extraction engine to surface a value through the visible column.
+pub fn union_exprs(cols: usize, expr_at: usize, expr: &str) -> String {
+    let fields: Vec<String> = (0..cols)
+        .map(|i| {
+            if i == expr_at {
+                expr.to_string()
+            } else {
+                "NULL".to_string()
+            }
+        })
+        .collect();
+    format!(" UNION ALL SELECT {}", fields.join(","))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -75,5 +91,13 @@ mod tests {
     #[test]
     fn order_by_formats() {
         assert_eq!(order_by(5), " ORDER BY 5");
+    }
+
+    #[test]
+    fn union_exprs_places_expression_unquoted() {
+        assert_eq!(
+            union_exprs(3, 1, "@@version"),
+            " UNION ALL SELECT NULL,@@version,NULL"
+        );
     }
 }

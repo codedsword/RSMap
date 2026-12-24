@@ -8,7 +8,7 @@ clear module boundaries).
 > ⚠️ **Authorized testing only.** RSMap finds SQL injection vulnerabilities.
 > Use it solely against systems you own or are explicitly permitted to test.
 
-## Status — v0.1: detection core
+## Status — v0.2: detection + enumeration/extraction
 
 Implemented:
 
@@ -20,9 +20,15 @@ Implemented:
   **UNION query**, and **time-based blind**.
 - DBMS fingerprinting — MySQL/MariaDB payloads fully tuned; error-signature
   recognition for PostgreSQL, MSSQL, Oracle, SQLite, DB2, Firebird, Sybase.
+- **Data-retrieval engine**: once a point is confirmed it reads arbitrary SQL
+  scalars via the best available channel — UNION reflection, error-surfaced
+  values, or a char-by-char binary search over boolean/time blind oracles.
+- **Enumeration** (MySQL-first): `--banner`, `--current-user`, `--current-db`,
+  `--users`, `--dbs`, `--tables`, `--columns`, `--dump` (with `-D`/`-T`/`-C`),
+  a scalar `--sql-query`, and an interactive `--sql-shell`.
 - Drop-in sqlmap-style CLI flags, plus a `--output-format json` extra.
 
-Not yet implemented (see roadmap): data extraction, more DBMS payload packs,
+Not yet implemented (see roadmap): more DBMS payload packs for enumeration,
 tamper/evasion, file/OS access.
 
 ## Build
@@ -43,6 +49,12 @@ rsmap -u 'http://host/login' --data 'user=admin&pw=x' \
 
 # From a saved raw HTTP request
 rsmap -r request.txt --force-ssl --batch
+
+# Detect, then enumerate: banner, current DB, and the database list
+rsmap -u 'http://host/vuln.php?id=1' --batch --banner --current-db --dbs
+
+# Dump specific columns from a table
+rsmap -u 'http://host/vuln.php?id=1' --batch -D shopdb -T users -C user,pass --dump
 ```
 
 Exit code: `0` if an injection point is found, `1` if clean, `2` on usage error.
@@ -54,15 +66,16 @@ A Cargo workspace; the engine is a library so the CLI stays a thin shell.
 | Crate            | Role                                                        |
 |------------------|-------------------------------------------------------------|
 | `rsmap-cli`      | `rsmap` binary: arg parsing (clap), orchestration, output   |
-| `rsmap-core`     | engine: model, techniques, fingerprint, detection orchestration |
+| `rsmap-core`     | engine: model, techniques, fingerprint, detection, extraction & enumeration |
 | `rsmap-http`     | request engine over reqwest; timing & page signatures       |
-| `rsmap-payloads` | `Dbms`/`Technique` enums, payload templates, error signatures |
+| `rsmap-payloads` | `Dbms`/`Technique` enums, payload templates, SQL dialects, error signatures |
 
 ## Roadmap to full sqlmap parity
 
-- **v0.1 — Detection core** ✅ *(this release)*
-- **v0.2 — Enumeration/extraction**: banner, users, DBs, tables, columns, dump,
-  `--sql-query`/`--sql-shell`; blind data-retrieval engine.
+- **v0.1 — Detection core** ✅
+- **v0.2 — Enumeration/extraction** ✅ *(this release)*: banner, users, DBs,
+  tables, columns, dump, `--sql-query`/`--sql-shell`; blind data-retrieval
+  engine. (Enumeration is MySQL-first; other DBMS packs land with v0.3.)
 - **v0.3 — DBMS breadth**: PostgreSQL, MSSQL, Oracle, SQLite payload packs.
 - **v0.4 — Evasion & request realism**: tamper scripts, `--level`/`--risk`
   payload matrix, auth, CSRF, HTTP/2, Tor.

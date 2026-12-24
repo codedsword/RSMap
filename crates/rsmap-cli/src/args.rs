@@ -8,7 +8,7 @@ pub enum OutputFormat {
     Json,
 }
 
-/// RSMap — a fast, light Rust port of sqlmap (v0.1: detection core).
+/// RSMap — a fast, light Rust port of sqlmap (v0.2: detection + enumeration).
 #[derive(Debug, Parser)]
 #[command(name = "rsmap", version, about, long_about = None)]
 pub struct Args {
@@ -121,43 +121,73 @@ pub struct Args {
     #[arg(short = 'v', action = ArgAction::Count)]
     pub verbose: u8,
 
-    // ---- Reserved for later phases (accepted, not yet implemented) ----
-    /// Enumerate databases (v0.2).
-    #[arg(long = "dbs", action = ArgAction::SetTrue)]
-    pub dbs: bool,
-    /// Enumerate tables (v0.2).
-    #[arg(long = "tables", action = ArgAction::SetTrue)]
-    pub tables: bool,
-    /// Dump table rows (v0.2).
-    #[arg(long = "dump", action = ArgAction::SetTrue)]
-    pub dump: bool,
-    /// Retrieve current user (v0.2).
+    // ---- Enumeration / extraction (v0.2) ----
+    /// Retrieve the DBMS banner/version.
+    #[arg(long = "banner", action = ArgAction::SetTrue)]
+    pub banner: bool,
+    /// Retrieve the current DBMS user.
     #[arg(long = "current-user", action = ArgAction::SetTrue)]
     pub current_user: bool,
+    /// Retrieve the current database name.
+    #[arg(long = "current-db", action = ArgAction::SetTrue)]
+    pub current_db: bool,
+    /// Enumerate DBMS users.
+    #[arg(long = "users", action = ArgAction::SetTrue)]
+    pub users: bool,
+    /// Enumerate databases.
+    #[arg(long = "dbs", action = ArgAction::SetTrue)]
+    pub dbs: bool,
+    /// Enumerate tables (optionally within -D).
+    #[arg(long = "tables", action = ArgAction::SetTrue)]
+    pub tables: bool,
+    /// Enumerate columns (needs -T, optionally -D).
+    #[arg(long = "columns", action = ArgAction::SetTrue)]
+    pub columns: bool,
+    /// Dump table rows (needs -T, optionally -D/-C).
+    #[arg(long = "dump", action = ArgAction::SetTrue)]
+    pub dump: bool,
+    /// Database to enumerate/dump from.
+    #[arg(short = 'D', value_name = "DB")]
+    pub db: Option<String>,
+    /// Table to enumerate/dump from.
+    #[arg(short = 'T', value_name = "TABLE")]
+    pub table: Option<String>,
+    /// Columns to retrieve (comma-separated).
+    #[arg(short = 'C', value_name = "COLS")]
+    pub cols: Option<String>,
+    /// Run a single SQL SELECT and print its scalar result.
+    #[arg(long = "sql-query", value_name = "QUERY")]
+    pub sql_query: Option<String>,
+    /// Interactive SQL shell: read SELECTs from stdin, print each result.
+    #[arg(long = "sql-shell", action = ArgAction::SetTrue)]
+    pub sql_shell: bool,
+
+    // ---- Reserved for later phases (accepted, not yet implemented) ----
     /// Spawn an OS shell (v0.6).
     #[arg(long = "os-shell", action = ArgAction::SetTrue)]
     pub os_shell: bool,
 }
 
 impl Args {
-    /// Names of reserved flags the user set that v0.1 does not yet implement.
+    /// Names of reserved flags the user set that this version doesn't implement.
     pub fn unimplemented_requested(&self) -> Vec<&'static str> {
         let mut v = Vec::new();
-        if self.dbs {
-            v.push("--dbs");
-        }
-        if self.tables {
-            v.push("--tables");
-        }
-        if self.dump {
-            v.push("--dump");
-        }
-        if self.current_user {
-            v.push("--current-user");
-        }
         if self.os_shell {
             v.push("--os-shell");
         }
         v
+    }
+
+    /// Whether any enumeration/extraction flag was set.
+    pub fn wants_enumeration(&self) -> bool {
+        self.banner
+            || self.current_user
+            || self.current_db
+            || self.users
+            || self.dbs
+            || self.tables
+            || self.columns
+            || self.dump
+            || self.sql_query.is_some()
     }
 }

@@ -182,6 +182,63 @@ impl DetectionReport {
     }
 }
 
+/// A table's columns as `(name, type)` pairs.
+#[derive(Debug, Clone, Serialize)]
+pub struct TableColumns {
+    pub db: String,
+    pub table: String,
+    pub columns: Vec<(String, String)>,
+}
+
+/// A dumped table: its column headers and rows (NULL rendered as `None`).
+#[derive(Debug, Clone, Serialize)]
+pub struct DumpTable {
+    pub db: String,
+    pub table: String,
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Option<String>>>,
+}
+
+/// The outcome of an enumeration/extraction run (v0.2).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct EnumReport {
+    pub url: String,
+    pub dbms: Option<Dbms>,
+    /// The extraction strategy that was used (e.g. "UNION query").
+    pub strategy: Option<String>,
+    pub banner: Option<String>,
+    pub current_user: Option<String>,
+    pub current_db: Option<String>,
+    pub users: Option<Vec<String>>,
+    pub dbs: Option<Vec<String>>,
+    /// Tables enumerated per database.
+    pub tables: Vec<(String, Vec<String>)>,
+    /// Columns enumerated per (db, table).
+    pub columns: Vec<TableColumns>,
+    pub dump: Option<DumpTable>,
+    /// A user `--sql-query` and its scalar result.
+    pub sql_query: Option<(String, Option<String>)>,
+}
+
+impl EnumReport {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// True when at least one piece of data was retrieved.
+    pub fn has_data(&self) -> bool {
+        self.banner.is_some()
+            || self.current_user.is_some()
+            || self.current_db.is_some()
+            || self.users.is_some()
+            || self.dbs.is_some()
+            || !self.tables.is_empty()
+            || !self.columns.is_empty()
+            || self.dump.is_some()
+            || self.sql_query.is_some()
+    }
+}
+
 impl fmt::Display for DetectionReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.points.is_empty() {

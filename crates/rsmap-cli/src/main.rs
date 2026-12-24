@@ -9,7 +9,7 @@ use clap::Parser;
 use rsmap_core::{
     detect::{DetectCtx, MatchOpts},
     parse::{target_from_args, target_from_request_file, TargetArgs},
-    techniques_from_letters, Dbms, Target,
+    techniques_from_letters, Dbms, EnumRequest, Target,
 };
 use rsmap_http::{Engine, EngineConfig};
 use std::time::Duration;
@@ -24,10 +24,7 @@ async fn main() -> Result<()> {
     // Warn about reserved flags that this version doesn't implement yet.
     let pending = args.unimplemented_requested();
     if !pending.is_empty() {
-        eprintln!(
-            "[!] {} not implemented in v0.1 (detection core only); ignoring.",
-            pending.join(", ")
-        );
+        eprintln!("[!] {} not implemented yet; ignoring.", pending.join(", "));
     }
 
     let target = build_target(&args)?;
@@ -40,8 +37,75 @@ async fn main() -> Result<()> {
     let report = rsmap_core::run_detection(&ctx).await?;
     report::print_report(&report, args.output_format);
 
+    // Enumeration/extraction (v0.2): only meaningful if a point was confirmed.
+    if args.wants_enumeration() || args.sql_shell {
+        if report.is_vulnerable() {
+            if args.wants_enumeration() {
+                let req = build_enum_request(&args);
+                let enum_report = rsmap_core::run_enumeration(&ctx, &req).await?;
+                report::print_enum_report(&enum_report, args.output_format);
+            }
+            if args.sql_shell {
+                run_sql_shell(&ctx).await?;
+            }
+        } else {
+            eprintln!("[-] enumeration requested but no injection point was confirmed.");
+        }
+    }
+
     // Exit code: 0 vulnerable, 1 clean (handy for scripts/CI).
     std::process::exit(if report.is_vulnerable() { 0 } else { 1 });
+}
+
+/// Interactive SQL shell: prompt for a query, retrieve its scalar result, repeat
+/// until EOF or `exit`/`quit`.
+async fn run_sql_shell(ctx: &DetectCtx) -> Result<()> {
+    use std::io::{BufRead, Write};
+
+    eprintln!("[*] SQL shell — enter a SELECT per line; 'exit' or Ctrl-D to quit.");
+    let stdin = std::io::stdin();
+    let mut lines = stdin.lock().lines();
+    let queries = std::iter::from_fn(|| {
+        print!("sql-shell> ");
+        let _ = std::io::stdout().flush();
+        match lines.next() {
+            Some(Ok(line)) => Some(line),
+            _ => {
+                println!();
+                None
+            }
+        }
+    });
+
+    let info = rsmap_core::enumerate::sql_shell(ctx, queries, |q, v| {
+        println!("    {q}\n      => {}", v.unwrap_or("NULL"));
+    })
+    .await?;
+
+    if info.is_none() {
+        eprintln!("[-] could not establish a data-retrieval channel for the SQL shell.");
+    }
+    Ok(())
+}
+
+fn build_enum_request(args: &Args) -> EnumRequest {
+    EnumRequest {
+        banner: args.banner,
+        current_user: args.current_user,
+        current_db: args.current_db,
+        users: args.users,
+        dbs: args.dbs,
+        tables: args.tables,
+        columns: args.columns,
+        dump: args.dump,
+        db: args.db.clone(),
+        table: args.table.clone(),
+        cols: args
+            .cols
+            .as_ref()
+            .map(|s| s.split(',').map(|c| c.trim().to_string()).collect()),
+        sql_query: args.sql_query.clone(),
+    }
 }
 
 fn build_target(args: &Args) -> Result<Target> {
@@ -105,7 +169,7 @@ fn build_context(args: &Args, target: Target) -> Result<DetectCtx> {
         user_agent: args
             .user_agent
             .clone()
-            .unwrap_or_else(|| "RSMap/0.1".to_string()),
+            .unwrap_or_else(|| "RSMap/0.2".to_string()),
         proxy: args.proxy.clone(),
     };
     let engine = Engine::new(cfg)?;
