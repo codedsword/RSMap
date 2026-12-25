@@ -172,6 +172,111 @@ async fn detects_union_query() {
     assert_eq!(p.parameter, "id");
 }
 
+struct HeaderBooleanResponder;
+impl Respond for HeaderBooleanResponder {
+    fn respond(&self, req: &wiremock::Request) -> ResponseTemplate {
+        let h = req
+            .headers
+            .get("x-user-id")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if h.contains("1=2") || h.contains("'a'='b'") {
+            ResponseTemplate::new(200).set_body_string(NOT_FOUND)
+        } else {
+            ResponseTemplate::new(200).set_body_string(WELCOME)
+        }
+    }
+}
+
+#[tokio::test]
+async fn detects_header_injection_at_level_three() {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .respond_with(HeaderBooleanResponder)
+        .mount(&server)
+        .await;
+
+    // A custom header carries the injectable value; GET param gives a baseline.
+    let args = TargetArgs {
+        url: Some(format!("{}/vuln?id=1", server.uri())),
+        headers: vec!["X-User-Id: 1".to_string()],
+        ..Default::default()
+    };
+    let target = target_from_args(&args).unwrap();
+    let cfg = EngineConfig {
+        concurrency: 4,
+        timeout: Duration::from_secs(10),
+        retries: 1,
+        delay: Duration::ZERO,
+        follow_redirects: true,
+        user_agent: "RSMap-test".to_string(),
+        proxy: None,
+    };
+    let ctx = DetectCtx {
+        engine: Engine::new(cfg).unwrap(),
+        target,
+        techniques: vec![Technique::BooleanBlind],
+        forced_dbms: None,
+        level: 3, // Header place is only in scope at level >= 3.
+        risk: 1,
+        time_sec: 5,
+        match_opts: MatchOpts::default(),
+        union_cols_max: 5,
+    };
+
+    let report = run(&ctx).await.unwrap();
+    assert!(report.is_vulnerable(), "expected a header-based finding");
+    let p = report
+        .points
+        .iter()
+        .find(|p| p.parameter == "X-User-Id")
+        .expect("X-User-Id should be the injectable parameter");
+    assert_eq!(p.place, rsmap_core::model::Place::Header);
+    assert_eq!(p.technique, Technique::BooleanBlind);
+}
+
+#[tokio::test]
+async fn header_not_tested_below_level_three() {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .respond_with(HeaderBooleanResponder)
+        .mount(&server)
+        .await;
+
+    let args = TargetArgs {
+        url: Some(format!("{}/vuln?id=1", server.uri())),
+        headers: vec!["X-User-Id: 1".to_string()],
+        ..Default::default()
+    };
+    let target = target_from_args(&args).unwrap();
+    let cfg = EngineConfig {
+        concurrency: 4,
+        timeout: Duration::from_secs(10),
+        retries: 1,
+        delay: Duration::ZERO,
+        follow_redirects: true,
+        user_agent: "RSMap-test".to_string(),
+        proxy: None,
+    };
+    let ctx = DetectCtx {
+        engine: Engine::new(cfg).unwrap(),
+        target,
+        techniques: vec![Technique::BooleanBlind],
+        forced_dbms: None,
+        level: 1, // Below 3: the header must not be probed.
+        risk: 1,
+        time_sec: 5,
+        match_opts: MatchOpts::default(),
+        union_cols_max: 5,
+    };
+
+    let report = run(&ctx).await.unwrap();
+    assert!(
+        !report.points.iter().any(|p| p.parameter == "X-User-Id"),
+        "header must not be tested below level 3"
+    );
+}
+
 #[tokio::test]
 async fn clean_endpoint_reports_nothing() {
     let server = wiremock::MockServer::start().await;
