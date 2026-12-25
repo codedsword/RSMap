@@ -5,3 +5,6 @@ Cargo.lock.orig
 # Local-only session notes (not shared)
 /CLAUDE.md
 /HANDOFF.md
+
+# Local-only live test harness (vulnerable box + sqlmap parity)
+testbox/

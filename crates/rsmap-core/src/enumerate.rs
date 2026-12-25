@@ -5,7 +5,7 @@
 
 use crate::detect::DetectCtx;
 use crate::extract::{self, Retriever};
-use crate::model::{Dbms, DumpTable, EnumReport, TableColumns};
+use crate::model::{Dbms, DumpTable, EnumReport, InjectionPoint, TableColumns};
 use anyhow::Result;
 use rsmap_payloads::dialect::split_row;
 
@@ -50,13 +50,17 @@ impl EnumRequest {
 
 /// Run the requested enumeration. Returns a report; `strategy`/`dbms` are unset
 /// when no extraction strategy could be established.
-pub async fn run(ctx: &DetectCtx, req: &EnumRequest) -> Result<EnumReport> {
+pub async fn run(
+    ctx: &DetectCtx,
+    req: &EnumRequest,
+    hint: Option<&InjectionPoint>,
+) -> Result<EnumReport> {
     let mut report = EnumReport {
         url: ctx.target.base_url.to_string(),
         ..Default::default()
     };
 
-    let Some(retriever) = extract::establish(ctx).await? else {
+    let Some(retriever) = extract::establish(ctx, hint).await? else {
         return Ok(report);
     };
     report.dbms = Some(retriever.dbms);
@@ -200,6 +204,7 @@ async fn dump_table(
 /// lazily, so a caller may block on stdin between results.
 pub async fn sql_shell<Q, F>(
     ctx: &DetectCtx,
+    hint: Option<&InjectionPoint>,
     queries: Q,
     mut on_result: F,
 ) -> Result<Option<(Dbms, String)>>
@@ -207,7 +212,7 @@ where
     Q: IntoIterator<Item = String>,
     F: FnMut(&str, Option<&str>),
 {
-    let Some(retriever) = extract::establish(ctx).await? else {
+    let Some(retriever) = extract::establish(ctx, hint).await? else {
         return Ok(None);
     };
     let d = *retriever.dialect();

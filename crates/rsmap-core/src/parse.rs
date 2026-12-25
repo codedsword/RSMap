@@ -71,6 +71,11 @@ pub fn target_from_args(args: &TargetArgs) -> Result<Target> {
         params.extend(parse_cookies(cookie));
     }
 
+    // Custom request headers: structural ones stay static; the rest become
+    // Header injection points (tested at --level 3+, see `place_in_scope`).
+    let (headers, header_params) = split_headers(parse_header_list(&args.headers)?);
+    params.extend(header_params);
+
     // Method: explicit, else POST if data present, else GET.
     let method = match args.method.as_deref().map(|m| m.to_ascii_uppercase()) {
         Some(m) if m == "POST" => Method::Post,
@@ -85,14 +90,52 @@ pub fn target_from_args(args: &TargetArgs) -> Result<Target> {
         }
     };
 
-    let headers = parse_header_list(&args.headers)?;
-
     Ok(Target {
         base_url,
         method,
         params,
         headers,
     })
+}
+
+/// Headers that must keep their original value on every request: injecting a
+/// payload into them would break the transport or the request framing, so they
+/// are never treated as injection points.
+fn is_static_header(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "host"
+            | "content-type"
+            | "content-length"
+            | "accept"
+            | "accept-encoding"
+            | "accept-language"
+            | "connection"
+            | "cookie"
+            | "authorization"
+    )
+}
+
+/// Split parsed `Name: Value` headers into (static headers to always send,
+/// custom-header injection parameters). A testable header lives only as a
+/// parameter: [`Target::build_request`](crate::model::Target::build_request)
+/// emits `Place::Header` params itself, so keeping it in both lists would send
+/// it twice.
+fn split_headers(parsed: Vec<(String, String)>) -> (Vec<(String, String)>, Vec<Parameter>) {
+    let mut statics = Vec::new();
+    let mut params = Vec::new();
+    for (name, value) in parsed {
+        if is_static_header(&name) {
+            statics.push((name, value));
+        } else {
+            params.push(Parameter {
+                place: Place::Header,
+                name,
+                value,
+            });
+        }
+    }
+    (statics, params)
 }
 
 /// Parse `Name: Value` header strings.
@@ -182,6 +225,11 @@ pub fn target_from_request_file(contents: &str, force_https: bool) -> Result<Tar
     }
     params.extend(cookie_params);
 
+    // Custom headers from the request file become Header injection points too
+    // (structural headers stay static).
+    let (headers, header_params) = split_headers(headers);
+    params.extend(header_params);
+
     Ok(Target {
         base_url,
         method,
@@ -237,6 +285,47 @@ mod tests {
             t.params.iter().filter(|p| p.place == Place::Cookie).count(),
             2
         );
+    }
+
+    #[test]
+    fn custom_header_becomes_injection_param_but_structural_stays_static() {
+        let args = TargetArgs {
+            url: Some("http://t/track".into()),
+            headers: vec![
+                "X-User-Id: 7".into(),
+                "Content-Type: application/json".into(),
+            ],
+            ..Default::default()
+        };
+        let t = target_from_args(&args).unwrap();
+        // The custom header is a testable Header parameter...
+        assert!(t
+            .params
+            .iter()
+            .any(|p| p.place == Place::Header && p.name == "X-User-Id" && p.value == "7"));
+        // ...and lives only in params, never duplicated into static headers.
+        assert!(!t.headers.iter().any(|(k, _)| k == "X-User-Id"));
+        // The structural header stays static and is not a parameter.
+        assert!(t.headers.iter().any(|(k, _)| k == "Content-Type"));
+        assert!(!t
+            .params
+            .iter()
+            .any(|p| p.place == Place::Header && p.name == "Content-Type"));
+    }
+
+    #[test]
+    fn request_file_custom_header_is_injectable() {
+        let raw = "GET /item HTTP/1.1\r\nHost: shop.test\r\nX-Api-Key: abc\r\n\r\n";
+        let t = target_from_request_file(raw, false).unwrap();
+        assert!(t
+            .params
+            .iter()
+            .any(|p| p.place == Place::Header && p.name == "X-Api-Key" && p.value == "abc"));
+        // Host is never injectable and is not echoed into static headers here.
+        assert!(!t
+            .params
+            .iter()
+            .any(|p| p.place == Place::Header && p.name == "Host"));
     }
 
     #[test]

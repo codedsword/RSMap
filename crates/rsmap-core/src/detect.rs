@@ -92,7 +92,7 @@ impl Baseline {
 /// Is a parameter in scope for the configured `--level`?
 ///
 /// Level 1: GET/POST. Level 2: + Cookie. Level 3+: + Header.
-fn place_in_scope(place: Place, level: u8) -> bool {
+pub(crate) fn place_in_scope(place: Place, level: u8) -> bool {
     match place {
         Place::Get | Place::Post | Place::Json | Place::UriInline => true,
         Place::Cookie => level >= 2,

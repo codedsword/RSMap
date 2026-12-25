@@ -258,7 +258,7 @@ async fn union_retrieves_banner() {
         banner: true,
         ..Default::default()
     };
-    let report = rsmap_core::run_enumeration(&ctx, &req).await.unwrap();
+    let report = rsmap_core::run_enumeration(&ctx, &req, None).await.unwrap();
 
     assert_eq!(report.strategy.as_deref(), Some("UNION query"));
     assert_eq!(report.banner.as_deref(), Some(BANNER));
@@ -293,7 +293,7 @@ async fn boolean_blind_retrieves_current_db() {
         current_db: true,
         ..Default::default()
     };
-    let report = rsmap_core::run_enumeration(&ctx, &req).await.unwrap();
+    let report = rsmap_core::run_enumeration(&ctx, &req, None).await.unwrap();
 
     assert_eq!(report.strategy.as_deref(), Some("boolean-based blind"));
     assert_eq!(report.dbms, Some(Dbms::MySql));
@@ -313,7 +313,7 @@ async fn boolean_blind_enumerates_databases() {
         dbs: true,
         ..Default::default()
     };
-    let report = rsmap_core::run_enumeration(&ctx, &req).await.unwrap();
+    let report = rsmap_core::run_enumeration(&ctx, &req, None).await.unwrap();
 
     let dbs = report.dbs.expect("expected a database list");
     assert_eq!(
@@ -336,7 +336,7 @@ async fn boolean_blind_enumerates_tables() {
         tables: true,
         ..Default::default()
     };
-    let report = rsmap_core::run_enumeration(&ctx, &req).await.unwrap();
+    let report = rsmap_core::run_enumeration(&ctx, &req, None).await.unwrap();
 
     assert_eq!(report.tables.len(), 1);
     let (db, tables) = &report.tables[0];
@@ -360,7 +360,7 @@ async fn boolean_blind_enumerates_columns_and_dumps_table() {
         table: Some("users".to_string()),
         ..Default::default()
     };
-    let report = rsmap_core::run_enumeration(&ctx, &req).await.unwrap();
+    let report = rsmap_core::run_enumeration(&ctx, &req, None).await.unwrap();
 
     // Columns were enumerated with names and types.
     assert_eq!(report.columns.len(), 1);
@@ -404,7 +404,7 @@ async fn boolean_blind_dumps_explicit_columns() {
         cols: Some(vec!["name".to_string()]),
         ..Default::default()
     };
-    let report = rsmap_core::run_enumeration(&ctx, &req).await.unwrap();
+    let report = rsmap_core::run_enumeration(&ctx, &req, None).await.unwrap();
 
     let dump = report.dump.expect("expected a dump");
     assert_eq!(dump.columns, vec!["name".to_string()]);
@@ -431,7 +431,7 @@ async fn union_runs_sql_query() {
         sql_query: Some("SELECT @@version".to_string()),
         ..Default::default()
     };
-    let report = rsmap_core::run_enumeration(&ctx, &req).await.unwrap();
+    let report = rsmap_core::run_enumeration(&ctx, &req, None).await.unwrap();
 
     let (q, v) = report.sql_query.expect("expected a sql-query result");
     assert_eq!(q, "SELECT @@version");
@@ -455,7 +455,7 @@ async fn boolean_blind_sql_shell_runs_queries() {
         "SELECT CURRENT_USER()".to_string(), // never reached
     ];
     let mut results: Vec<(String, Option<String>)> = Vec::new();
-    let info = rsmap_core::enumerate::sql_shell(&ctx, queries, |q, v| {
+    let info = rsmap_core::enumerate::sql_shell(&ctx, None, queries, |q, v| {
         results.push((q.to_string(), v.map(|s| s.to_string())));
     })
     .await
@@ -504,7 +504,7 @@ async fn error_based_retrieves_banner() {
         banner: true,
         ..Default::default()
     };
-    let report = rsmap_core::run_enumeration(&ctx, &req).await.unwrap();
+    let report = rsmap_core::run_enumeration(&ctx, &req, None).await.unwrap();
 
     assert_eq!(report.strategy.as_deref(), Some("error-based"));
     assert_eq!(report.banner.as_deref(), Some(BANNER));
@@ -523,7 +523,7 @@ async fn enumeration_without_injection_yields_no_strategy() {
         banner: true,
         ..Default::default()
     };
-    let report = rsmap_core::run_enumeration(&ctx, &req).await.unwrap();
+    let report = rsmap_core::run_enumeration(&ctx, &req, None).await.unwrap();
     assert!(report.strategy.is_none());
     assert!(!report.has_data());
 }

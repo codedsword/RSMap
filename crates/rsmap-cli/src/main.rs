@@ -40,13 +40,19 @@ async fn main() -> Result<()> {
     // Enumeration/extraction (v0.2): only meaningful if a point was confirmed.
     if args.wants_enumeration() || args.sql_shell {
         if report.is_vulnerable() {
+            // Reuse the most-confident point detection found, so extraction
+            // re-confirms it instead of rescanning every parameter.
+            let hint = report.points.first();
+            if (args.columns || args.dump) && args.table.is_none() {
+                eprintln!("[!] --columns/--dump need a table (-T); skipping them.");
+            }
             if args.wants_enumeration() {
                 let req = build_enum_request(&args);
-                let enum_report = rsmap_core::run_enumeration(&ctx, &req).await?;
+                let enum_report = rsmap_core::run_enumeration(&ctx, &req, hint).await?;
                 report::print_enum_report(&enum_report, args.output_format);
             }
             if args.sql_shell {
-                run_sql_shell(&ctx).await?;
+                run_sql_shell(&ctx, hint).await?;
             }
         } else {
             eprintln!("[-] enumeration requested but no injection point was confirmed.");
@@ -59,7 +65,7 @@ async fn main() -> Result<()> {
 
 /// Interactive SQL shell: prompt for a query, retrieve its scalar result, repeat
 /// until EOF or `exit`/`quit`.
-async fn run_sql_shell(ctx: &DetectCtx) -> Result<()> {
+async fn run_sql_shell(ctx: &DetectCtx, hint: Option<&rsmap_core::InjectionPoint>) -> Result<()> {
     use std::io::{BufRead, Write};
 
     eprintln!("[*] SQL shell — enter a SELECT per line; 'exit' or Ctrl-D to quit.");
@@ -77,7 +83,7 @@ async fn run_sql_shell(ctx: &DetectCtx) -> Result<()> {
         }
     });
 
-    let info = rsmap_core::enumerate::sql_shell(ctx, queries, |q, v| {
+    let info = rsmap_core::enumerate::sql_shell(ctx, hint, queries, |q, v| {
         println!("    {q}\n      => {}", v.unwrap_or("NULL"));
     })
     .await?;

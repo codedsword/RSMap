@@ -28,9 +28,14 @@ pub async fn run_detection(ctx: &DetectCtx) -> Result<DetectionReport> {
     detect::run(ctx).await
 }
 
-/// Convenience entry point: run enumeration/extraction (v0.2).
-pub async fn run_enumeration(ctx: &DetectCtx, req: &EnumRequest) -> Result<EnumReport> {
-    enumerate::run(ctx, req).await
+/// Convenience entry point: run enumeration/extraction (v0.2). `hint` is the
+/// injection point detection confirmed, so extraction need not rescan.
+pub async fn run_enumeration(
+    ctx: &DetectCtx,
+    req: &EnumRequest,
+    hint: Option<&InjectionPoint>,
+) -> Result<EnumReport> {
+    enumerate::run(ctx, req, hint).await
 }
 
 /// The default technique set (boolean, error, UNION, time) in sqlmap order.
