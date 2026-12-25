@@ -299,14 +299,18 @@ mod tests {
         };
         let t = target_from_args(&args).unwrap();
         // The custom header is a testable Header parameter...
-        assert!(t.params.iter().any(|p| p.place == Place::Header
-            && p.name == "X-User-Id"
-            && p.value == "7"));
+        assert!(t
+            .params
+            .iter()
+            .any(|p| p.place == Place::Header && p.name == "X-User-Id" && p.value == "7"));
         // ...and lives only in params, never duplicated into static headers.
         assert!(!t.headers.iter().any(|(k, _)| k == "X-User-Id"));
         // The structural header stays static and is not a parameter.
         assert!(t.headers.iter().any(|(k, _)| k == "Content-Type"));
-        assert!(!t.params.iter().any(|p| p.place == Place::Header && p.name == "Content-Type"));
+        assert!(!t
+            .params
+            .iter()
+            .any(|p| p.place == Place::Header && p.name == "Content-Type"));
     }
 
     #[test]
@@ -318,7 +322,10 @@ mod tests {
             .iter()
             .any(|p| p.place == Place::Header && p.name == "X-Api-Key" && p.value == "abc"));
         // Host is never injectable and is not echoed into static headers here.
-        assert!(!t.params.iter().any(|p| p.place == Place::Header && p.name == "Host"));
+        assert!(!t
+            .params
+            .iter()
+            .any(|p| p.place == Place::Header && p.name == "Host"));
     }
 
     #[test]

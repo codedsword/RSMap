@@ -13,9 +13,6 @@ use std::collections::HashMap;
 #[derive(Debug, Clone)]
 pub struct PageSignature {
     pub status: u16,
-    pub content_length: usize,
-    pub word_count: usize,
-    pub line_count: usize,
     /// Token multiset for ratio comparison.
     tokens: HashMap<String, u32>,
     token_total: u32,
@@ -37,9 +34,6 @@ impl PageSignature {
         }
         PageSignature {
             status,
-            content_length: body.len(),
-            word_count: body.split_whitespace().count(),
-            line_count: body.lines().count(),
             tokens,
             token_total,
         }

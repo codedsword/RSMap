@@ -49,16 +49,8 @@ impl Request {
 #[derive(Debug, Clone)]
 pub struct Response {
     pub status: u16,
-    pub headers: Vec<(String, String)>,
     pub body: String,
     pub elapsed: Duration,
-}
-
-impl Response {
-    /// Length of the body in bytes.
-    pub fn content_length(&self) -> usize {
-        self.body.len()
-    }
 }
 
 /// Errors raised by the engine.
@@ -148,10 +140,12 @@ impl Engine {
 
     /// Send a request, honoring concurrency, timing, retries and delay.
     pub async fn send(&self, req: &Request) -> Result<Response, HttpError> {
-        let _permit = self.sem.acquire().await.expect("semaphore never closed");
+        // Pace before taking a concurrency permit, so the delay does not idle a
+        // slot and collapse effective concurrency when both flags are set.
         if !self.cfg.delay.is_zero() {
             tokio::time::sleep(self.cfg.delay).await;
         }
+        let _permit = self.sem.acquire().await.expect("semaphore never closed");
 
         let mut last_err: Option<reqwest::Error> = None;
         let attempts = self.cfg.retries.max(1);
@@ -188,17 +182,11 @@ impl Engine {
         let start = Instant::now();
         let resp = builder.send().await?;
         let status = resp.status().as_u16();
-        let resp_headers = resp
-            .headers()
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_string()))
-            .collect();
         let body = resp.text().await?;
         let elapsed = start.elapsed();
 
         Ok(Response {
             status,
-            headers: resp_headers,
             body,
             elapsed,
         })

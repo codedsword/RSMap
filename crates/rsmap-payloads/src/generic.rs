@@ -34,12 +34,6 @@ pub fn boolean_pairs() -> &'static [BooleanPair] {
     ]
 }
 
-/// `ORDER BY {n}` probe for discovering the column count: the smallest `n`
-/// that triggers an error/different page is one past the real column count.
-pub fn order_by(n: usize) -> String {
-    format!(" ORDER BY {n}")
-}
-
 /// A `UNION ALL SELECT NULL,NULL,...` probe with `cols` columns. When one
 /// column position is replaced by `marker`, a reflected marker proves the
 /// UNION injection and locates the visible column.
@@ -86,11 +80,6 @@ mod tests {
             union_nulls(3, Some(1), "MARK"),
             " UNION ALL SELECT NULL,'MARK',NULL"
         );
-    }
-
-    #[test]
-    fn order_by_formats() {
-        assert_eq!(order_by(5), " ORDER BY 5");
     }
 
     #[test]
