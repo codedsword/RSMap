@@ -5,5 +5,5 @@
 pub mod client;
 pub mod signature;
 
-pub use client::{Engine, EngineConfig, HttpError, Method, Request, Response};
+pub use client::{scrape_token, Auth, Engine, EngineConfig, HttpError, Method, Request, Response};
 pub use signature::PageSignature;

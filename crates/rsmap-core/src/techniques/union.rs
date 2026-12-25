@@ -6,7 +6,7 @@ use crate::fingerprint;
 use crate::model::{InjectionPoint, Parameter};
 use crate::techniques::marker_reflected;
 use anyhow::Result;
-use rsmap_payloads::{default_boundaries, generic::union_nulls, Technique};
+use rsmap_payloads::{generic::union_nulls, Technique};
 
 /// Generate a random marker unlikely to occur naturally in a page.
 fn marker() -> String {
@@ -21,7 +21,7 @@ pub async fn probe(
     param: &Parameter,
     baseline: &Baseline,
 ) -> Result<Option<InjectionPoint>> {
-    for boundary in default_boundaries() {
+    for boundary in ctx.boundaries() {
         for cols in 1..=ctx.union_cols_max {
             // Place the marker in each column position in turn.
             for pos in 0..cols {

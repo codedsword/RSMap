@@ -20,6 +20,7 @@ pub use model::{
     Target, Technique,
 };
 pub use parse::{target_from_args, target_from_request_file, TargetArgs};
+pub use rsmap_payloads::tamper::{self, Tamper};
 
 use anyhow::Result;
 

@@ -40,6 +40,8 @@ fn make_ctx(uri: &str, techniques: Vec<Technique>, time_sec: u32) -> DetectCtx {
         follow_redirects: true,
         user_agent: "RSMap-test".to_string(),
         proxy: None,
+        auth: None,
+        http2_prior_knowledge: false,
     };
     DetectCtx {
         engine: Engine::new(cfg).unwrap(),
@@ -50,6 +52,7 @@ fn make_ctx(uri: &str, techniques: Vec<Technique>, time_sec: u32) -> DetectCtx {
         risk: 1,
         time_sec,
         match_opts: MatchOpts::default(),
+        tamper: Vec::new(),
         union_cols_max: 5,
     }
 }
@@ -350,6 +353,8 @@ async fn detects_header_injection_at_level_three() {
         follow_redirects: true,
         user_agent: "RSMap-test".to_string(),
         proxy: None,
+        auth: None,
+        http2_prior_knowledge: false,
     };
     let ctx = DetectCtx {
         engine: Engine::new(cfg).unwrap(),
@@ -360,6 +365,7 @@ async fn detects_header_injection_at_level_three() {
         risk: 1,
         time_sec: 5,
         match_opts: MatchOpts::default(),
+        tamper: Vec::new(),
         union_cols_max: 5,
     };
 
@@ -396,6 +402,8 @@ async fn header_not_tested_below_level_three() {
         follow_redirects: true,
         user_agent: "RSMap-test".to_string(),
         proxy: None,
+        auth: None,
+        http2_prior_knowledge: false,
     };
     let ctx = DetectCtx {
         engine: Engine::new(cfg).unwrap(),
@@ -406,6 +414,7 @@ async fn header_not_tested_below_level_three() {
         risk: 1,
         time_sec: 5,
         match_opts: MatchOpts::default(),
+        tamper: Vec::new(),
         union_cols_max: 5,
     };
 

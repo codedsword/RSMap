@@ -95,6 +95,7 @@ pub fn target_from_args(args: &TargetArgs) -> Result<Target> {
         method,
         params,
         headers,
+        fixed: Vec::new(),
     })
 }
 
@@ -235,6 +236,7 @@ pub fn target_from_request_file(contents: &str, force_https: bool) -> Result<Tar
         method,
         params,
         headers,
+        fixed: Vec::new(),
     })
 }
 

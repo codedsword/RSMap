@@ -9,7 +9,7 @@ use clap::Parser;
 use rsmap_core::{
     detect::{DetectCtx, MatchOpts},
     parse::{target_from_args, target_from_request_file, TargetArgs},
-    techniques_from_letters, Dbms, EnumRequest, Target,
+    techniques_from_letters, Dbms, EnumRequest, Parameter, Place, Target,
 };
 use rsmap_http::{Engine, EngineConfig};
 use std::time::Duration;
@@ -27,13 +27,43 @@ async fn main() -> Result<()> {
         eprintln!("[!] {} not implemented yet; ignoring.", pending.join(", "));
     }
 
-    let target = build_target(&args)?;
+    let mut target = build_target(&args)?;
     if target.params.is_empty() {
         eprintln!("[-] no testable parameters found. Provide some via the URL query, --data, or --cookie.");
         std::process::exit(2);
     }
 
-    let ctx = build_context(&args, target)?;
+    // Evasion/realism config (v0.4). A bad value is a usage error.
+    let tamper = args.tamper_chain().unwrap_or_else(|e| usage(&e));
+    let auth = args.auth().unwrap_or_else(|e| usage(&e));
+    if args.tor && args.proxy.is_some() {
+        eprintln!("[!] --tor overrides --proxy; ignoring --proxy.");
+    }
+
+    let engine = build_engine(&args, auth)?;
+
+    // Anti-CSRF: fetch the token once, over the engine's shared cookie jar, and
+    // resend it as a fixed (never-tested) field on every request.
+    // shortcut: token fetched once, not per request; upgrade to a per-request
+    // refresh in the Engine if a target rotates single-use CSRF tokens.
+    if let Some(field) = &args.csrf_token {
+        let url = args
+            .csrf_url
+            .clone()
+            .unwrap_or_else(|| target.base_url.to_string());
+        match engine.fetch_token(&url, field).await? {
+            Some(value) => target.fixed.push(Parameter {
+                place: csrf_place(&target),
+                name: field.clone(),
+                value,
+            }),
+            None => eprintln!(
+                "[!] CSRF token field '{field}' not found at {url}; continuing without it."
+            ),
+        }
+    }
+
+    let ctx = build_context(&args, target, engine, tamper)?;
     let report = rsmap_core::run_detection(&ctx).await?;
     report::print_report(&report, args.output_format);
 
@@ -145,7 +175,12 @@ fn apply_param_filter(target: &mut Target, args: &Args) {
     }
 }
 
-fn build_context(args: &Args, target: Target) -> Result<DetectCtx> {
+fn build_context(
+    args: &Args,
+    target: Target,
+    engine: Engine,
+    tamper: Vec<rsmap_core::Tamper>,
+) -> Result<DetectCtx> {
     let mut techniques = techniques_from_letters(&args.technique);
     if techniques.is_empty() {
         techniques = rsmap_core::default_techniques();
@@ -166,20 +201,6 @@ fn build_context(args: &Args, target: Target) -> Result<DetectCtx> {
         regexp,
     };
 
-    let cfg = EngineConfig {
-        concurrency: args.threads.max(1),
-        timeout: Duration::from_secs(args.timeout),
-        retries: args.retries,
-        delay: Duration::from_secs(args.delay),
-        follow_redirects: true,
-        user_agent: args
-            .user_agent
-            .clone()
-            .unwrap_or_else(|| "RSMap/0.2".to_string()),
-        proxy: args.proxy.clone(),
-    };
-    let engine = Engine::new(cfg)?;
-
     Ok(DetectCtx {
         engine,
         target,
@@ -190,7 +211,44 @@ fn build_context(args: &Args, target: Target) -> Result<DetectCtx> {
         time_sec: args.time_sec,
         match_opts,
         union_cols_max: args.union_cols.max(1),
+        tamper,
     })
+}
+
+/// Build the request engine from the transport-level flags.
+fn build_engine(args: &Args, auth: Option<rsmap_http::Auth>) -> Result<Engine> {
+    let cfg = EngineConfig {
+        concurrency: args.threads.max(1),
+        timeout: Duration::from_secs(args.timeout),
+        retries: args.retries,
+        delay: Duration::from_secs(args.delay),
+        follow_redirects: true,
+        user_agent: args
+            .user_agent
+            .clone()
+            .unwrap_or_else(|| "RSMap/0.2".to_string()),
+        proxy: args.effective_proxy(),
+        auth,
+        http2_prior_knowledge: args.http2,
+    };
+    Ok(Engine::new(cfg)?)
+}
+
+/// Where a resent CSRF token rides: the body for a POST target, else the query.
+fn csrf_place(target: &Target) -> Place {
+    if target.method == rsmap_http::Method::Post
+        || target.params.iter().any(|p| p.place == Place::Post)
+    {
+        Place::Post
+    } else {
+        Place::Get
+    }
+}
+
+/// Print a usage error and exit with code 2.
+fn usage(msg: &str) -> ! {
+    eprintln!("[-] {msg}");
+    std::process::exit(2);
 }
 
 fn init_tracing(verbose: u8) {

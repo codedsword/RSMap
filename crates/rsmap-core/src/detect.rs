@@ -6,7 +6,7 @@ use crate::techniques;
 use anyhow::Result;
 use regex::Regex;
 use rsmap_http::{Engine, PageSignature, Response};
-use rsmap_payloads::{Boundary, Dbms};
+use rsmap_payloads::{boundaries_for, tamper::Tamper, Boundary, Dbms};
 
 /// Page-match overrides from the CLI (`--string`, `--not-string`, `--regexp`).
 /// When any is set, "trueness" is decided by these instead of the ratio.
@@ -56,12 +56,22 @@ pub struct DetectCtx {
     pub match_opts: MatchOpts,
     /// Upper bound for UNION column-count search.
     pub union_cols_max: usize,
+    /// Tamper chain applied to every payload for WAF/IDS evasion (`--tamper`).
+    pub tamper: Vec<Tamper>,
 }
 
 impl DetectCtx {
     /// Compose an injected value: original + boundary.prefix + payload + suffix.
+    /// The payload (but not the boundary framing) is run through the tamper
+    /// chain first, so evasion transforms touch only the SQL body.
     pub fn inject(&self, param: &Parameter, b: &Boundary, payload: &str) -> String {
+        let payload = rsmap_payloads::tamper::apply(&self.tamper, payload);
         format!("{}{}{}{}", param.value, b.prefix, payload, b.suffix)
+    }
+
+    /// Injection boundaries in scope for the configured `--level`.
+    pub fn boundaries(&self) -> Vec<&'static Boundary> {
+        boundaries_for(self.level)
     }
 
     /// Send a request where `param` carries `value`.

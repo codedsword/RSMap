@@ -10,6 +10,7 @@ pub mod dialect;
 pub mod errors;
 pub mod generic;
 pub mod mysql;
+pub mod tamper;
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -131,6 +132,11 @@ pub struct Boundary {
     pub suffix: &'static str,
     /// Human label for reporting.
     pub label: &'static str,
+    /// Lowest `--level` at which this boundary is tried. sqlmap widens the
+    /// boundary set as the level rises; level 1 covers the two most common
+    /// contexts, level 2 adds double-quoted, level 3+ adds the parenthesised
+    /// variants.
+    pub min_level: u8,
 }
 
 /// Default injection boundaries, ordered most-common-first.
@@ -140,26 +146,56 @@ pub fn default_boundaries() -> &'static [Boundary] {
             prefix: "",
             suffix: "",
             label: "unquoted numeric",
+            min_level: 1,
         },
         Boundary {
             prefix: "'",
             suffix: "-- -",
             label: "single-quoted string",
+            min_level: 1,
         },
         Boundary {
             prefix: "\"",
             suffix: "-- -",
             label: "double-quoted string",
+            min_level: 2,
         },
         Boundary {
             prefix: "')",
             suffix: "-- -",
             label: "single-quoted, parenthesis",
+            min_level: 3,
         },
         Boundary {
             prefix: ")",
             suffix: "-- -",
             label: "unquoted, parenthesis",
+            min_level: 3,
         },
     ]
+}
+
+/// Boundaries in scope for a given `--level`, most-common-first.
+pub fn boundaries_for(level: u8) -> Vec<&'static Boundary> {
+    default_boundaries()
+        .iter()
+        .filter(|b| b.min_level <= level)
+        .collect()
+}
+
+#[cfg(test)]
+mod boundary_tests {
+    use super::*;
+
+    #[test]
+    fn level_widens_the_boundary_set() {
+        assert_eq!(boundaries_for(1).len(), 2);
+        assert_eq!(boundaries_for(2).len(), 3);
+        assert_eq!(boundaries_for(3).len(), 5);
+        assert_eq!(boundaries_for(5).len(), 5);
+        // Level 1 must always include the plain numeric context.
+        assert!(boundaries_for(1)
+            .iter()
+            .any(|b| b.label == "unquoted numeric"));
+    }
 }

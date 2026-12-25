@@ -4,6 +4,61 @@ Detailed, version-by-version record of what shipped and how it was verified.
 See [ROADMAP.md](ROADMAP.md) for what's planned; [README.md](README.md) for
 the short current-status summary.
 
+## v0.4 — Evasion & request realism
+
+Transport- and payload-level features for getting past WAFs and for talking to
+real, auth-/CSRF-protected apps. All six roadmap areas landed:
+
+- **Tamper scripts** (`--tamper=name1,name2`): a transform subsystem in
+  `rsmap-payloads/src/tamper.rs`, applied in one place — `DetectCtx::inject`,
+  the single chokepoint every technique and the extraction engine already pass
+  payloads through — so one hook covers detection *and* extraction. Transforms
+  are deliberately **semantics-preserving** (they touch only the SQL body, not
+  the boundary framing), which is what makes applying them globally safe:
+  `randomcase` skips single-quoted literals and `space2comment` relies on the
+  codebase's hex-encoding of string literals, so neither can corrupt the `>`
+  binary-search payloads used for blind extraction. Ships `space2comment` and
+  `randomcase`.
+- **`--level`/`--risk` payload matrix**: `--level` now widens the
+  injection-*boundary* set (1: numeric + single-quote; 2: + double-quote; 3+:
+  + the two parenthesised contexts) in addition to the request places it
+  already gated (1: GET/POST, 2: + Cookie, 3+: + Header). `--risk` continues to
+  gate the noisier `OR`/`OR SLEEP` payloads (≥2). `Boundary` gained a
+  `min_level`; `boundaries_for(level)` / `DetectCtx::boundaries()` do the
+  filtering.
+- **HTTP auth**: `--auth-type basic|bearer` + `--auth-cred`, applied to every
+  request (baseline included) via reqwest's `basic_auth`/`bearer_auth`, so no
+  base64 dependency.
+- **Anti-CSRF**: `--csrf-token <field>` (+ optional `--csrf-url`) fetches the
+  token over the engine's shared cookie jar — so it is bound to the same
+  session — scrapes it from the page's `<input>`/`<meta>` (either attribute
+  order, via `scrape_token`), and resends it as a *fixed*, never-tested
+  parameter on every request (`Target::fixed`, a new never-probed parameter
+  lane reusable for anything that must ride along untested).
+- **HTTP/2**: `--http2` forces prior-knowledge h2 (needed for cleartext h2c);
+  over TLS reqwest already negotiates h2 via ALPN, so the common case needed no
+  flag.
+- **Tor**: `--tor` (+ `--tor-port`, default 9050) routes through a
+  `socks5h://127.0.0.1:PORT` proxy — reusing the existing `--proxy` plumbing
+  and `socks5h` so DNS (incl. `.onion`) resolves through Tor. `--tor` overrides
+  `--proxy` with a warning. Added reqwest's `socks` feature.
+
+**Gate:** 83 tests (up from 68) — new unit tests cover tamper transforms and
+chaining, the boundary/level matrix, CSRF scraping (both attribute orders +
+absent), and CLI parsing of `--tamper`/`--auth-*`/`--tor`. `cargo clippy
+--workspace --all-targets -- -D warnings` clean, `cargo fmt --check` clean.
+
+**Deferred, acknowledged not "parity" with sqlmap:** the tamper library is two
+scripts, not sqlmap's ~60 (the subsystem is the deliverable; more scripts are
+additive — and operator-rewriting ones like `equaltolike` would need to be
+scoped to detection-only payloads first, since they'd corrupt blind-extraction
+comparisons); auth covers basic + bearer only (digest/NTLM need extra crates);
+the CSRF token is fetched once, not refreshed per request, so a target that
+rotates strictly single-use tokens isn't handled (see the `shortcut:` note in
+`main.rs`); `--level`/`--risk` widen boundaries/places/payload-riskiness but
+are still coarser than sqlmap's full per-level payload-count scaling; no WAF
+*fingerprinting* yet (that's v0.7).
+
 ## v0.3 — DBMS breadth
 
 Per-DBMS payload packs in `rsmap-payloads/src/dialect.rs`, extending every

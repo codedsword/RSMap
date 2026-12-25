@@ -4,7 +4,7 @@
 use crate::detect::{Baseline, DetectCtx};
 use crate::model::{InjectionPoint, Parameter};
 use anyhow::Result;
-use rsmap_payloads::{default_boundaries, dialect::Dialect, errors::match_error, Dbms, Technique};
+use rsmap_payloads::{dialect::Dialect, errors::match_error, Dbms, Technique};
 
 /// Every back-end with its own error-based payloads (mirrors
 /// `fingerprint::CANDIDATES`), tried in turn since the DBMS isn't known yet
@@ -45,7 +45,7 @@ pub async fn probe(
     // 2) Structured, per-DBMS error-based payloads (extractvalue/updatexml,
     //    a failed CAST, ...), framed by each boundary. Each candidate's own
     //    payloads are tried since the DBMS isn't known yet.
-    for boundary in default_boundaries() {
+    for boundary in ctx.boundaries() {
         for &candidate in CANDIDATES {
             let dialect = Dialect::for_dbms(candidate);
             for payload in dialect.error_payloads(&dialect.banner()) {
