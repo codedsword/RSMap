@@ -1,6 +1,8 @@
 //! Command-line interface, with flags named to match sqlmap for drop-in use.
 
 use clap::{ArgAction, Parser, ValueEnum};
+use rsmap_core::Tamper;
+use rsmap_http::Auth;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum OutputFormat {
@@ -108,6 +110,40 @@ pub struct Args {
     #[arg(short = 'A', long = "user-agent", value_name = "UA")]
     pub user_agent: Option<String>,
 
+    // ---- Evasion & request realism (v0.4) ----
+    /// Tamper payloads for WAF/IDS evasion (comma-separated script names,
+    /// e.g. "space2comment,randomcase").
+    #[arg(long = "tamper", value_name = "SCRIPTS")]
+    pub tamper: Option<String>,
+
+    /// HTTP auth type: "basic" or "bearer".
+    #[arg(long = "auth-type", value_name = "TYPE")]
+    pub auth_type: Option<String>,
+
+    /// HTTP auth credentials ("user:pass" for basic; the token for bearer).
+    #[arg(long = "auth-cred", value_name = "CRED")]
+    pub auth_cred: Option<String>,
+
+    /// Name of the anti-CSRF token field to read and resend on each request.
+    #[arg(long = "csrf-token", value_name = "NAME")]
+    pub csrf_token: Option<String>,
+
+    /// URL to fetch the anti-CSRF token from (default: the target URL).
+    #[arg(long = "csrf-url", value_name = "URL")]
+    pub csrf_url: Option<String>,
+
+    /// Force HTTP/2 with prior knowledge (needed for cleartext h2c).
+    #[arg(long = "http2", action = ArgAction::SetTrue)]
+    pub http2: bool,
+
+    /// Route traffic through the Tor SOCKS proxy.
+    #[arg(long = "tor", action = ArgAction::SetTrue)]
+    pub tor: bool,
+
+    /// Tor SOCKS port (with --tor).
+    #[arg(long = "tor-port", value_name = "PORT", default_value_t = 9050)]
+    pub tor_port: u16,
+
     // ---- Output / behavior ----
     /// Never ask for input; use defaults.
     #[arg(long = "batch", action = ArgAction::SetTrue)]
@@ -178,6 +214,56 @@ impl Args {
         v
     }
 
+    /// Parse `--tamper` into a tamper chain, erroring on an unknown name.
+    pub fn tamper_chain(&self) -> Result<Vec<Tamper>, String> {
+        let Some(list) = &self.tamper else {
+            return Ok(Vec::new());
+        };
+        list.split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|name| {
+                Tamper::parse(name)
+                    .ok_or_else(|| format!("unknown tamper '{name}'; known: {:?}", Tamper::names()))
+            })
+            .collect()
+    }
+
+    /// Parse `--auth-type`/`--auth-cred` into an [`Auth`], if given.
+    pub fn auth(&self) -> Result<Option<Auth>, String> {
+        let Some(ty) = &self.auth_type else {
+            return Ok(None);
+        };
+        let cred = self
+            .auth_cred
+            .as_ref()
+            .ok_or("--auth-type needs --auth-cred")?;
+        Ok(Some(match ty.trim().to_ascii_lowercase().as_str() {
+            "basic" => {
+                let (user, pass) = cred
+                    .split_once(':')
+                    .ok_or("--auth-cred for basic must be 'user:pass'")?;
+                Auth::Basic {
+                    user: user.to_string(),
+                    pass: pass.to_string(),
+                }
+            }
+            "bearer" => Auth::Bearer(cred.clone()),
+            other => return Err(format!("unsupported --auth-type '{other}' (basic|bearer)")),
+        }))
+    }
+
+    /// The proxy URL to use: `--tor` (a SOCKS proxy) takes precedence over
+    /// `--proxy`.
+    pub fn effective_proxy(&self) -> Option<String> {
+        if self.tor {
+            // socks5h: resolve DNS through Tor, required for .onion targets.
+            Some(format!("socks5h://127.0.0.1:{}", self.tor_port))
+        } else {
+            self.proxy.clone()
+        }
+    }
+
     /// Whether any enumeration/extraction flag was set.
     pub fn wants_enumeration(&self) -> bool {
         self.banner
@@ -189,5 +275,63 @@ impl Args {
             || self.columns
             || self.dump
             || self.sql_query.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args_from(argv: &[&str]) -> Args {
+        Args::parse_from(std::iter::once("rsmap").chain(argv.iter().copied()))
+    }
+
+    #[test]
+    fn tamper_chain_parses_and_rejects_unknown() {
+        let a = args_from(&[
+            "-u",
+            "http://h/?id=1",
+            "--tamper",
+            "space2comment, randomcase",
+        ]);
+        assert_eq!(a.tamper_chain().unwrap().len(), 2);
+        let bad = args_from(&["-u", "http://h/?id=1", "--tamper", "nope"]);
+        assert!(bad.tamper_chain().is_err());
+    }
+
+    #[test]
+    fn auth_basic_needs_user_colon_pass() {
+        let ok = args_from(&["-u", "x", "--auth-type", "basic", "--auth-cred", "u:p"]);
+        assert!(matches!(ok.auth().unwrap(), Some(Auth::Basic { .. })));
+        let bad = args_from(&["-u", "x", "--auth-type", "basic", "--auth-cred", "nopass"]);
+        assert!(bad.auth().is_err());
+        let missing = args_from(&["-u", "x", "--auth-type", "basic"]);
+        assert!(missing.auth().is_err());
+    }
+
+    #[test]
+    fn auth_bearer_and_none() {
+        let b = args_from(&["-u", "x", "--auth-type", "bearer", "--auth-cred", "tok"]);
+        assert!(matches!(b.auth().unwrap(), Some(Auth::Bearer(_))));
+        assert!(args_from(&["-u", "x"]).auth().unwrap().is_none());
+    }
+
+    #[test]
+    fn tor_overrides_proxy_with_socks() {
+        let a = args_from(&[
+            "-u",
+            "x",
+            "--tor",
+            "--tor-port",
+            "9150",
+            "--proxy",
+            "http://p:8080",
+        ]);
+        assert_eq!(
+            a.effective_proxy().as_deref(),
+            Some("socks5h://127.0.0.1:9150")
+        );
+        let p = args_from(&["-u", "x", "--proxy", "http://p:8080"]);
+        assert_eq!(p.effective_proxy().as_deref(), Some("http://p:8080"));
     }
 }

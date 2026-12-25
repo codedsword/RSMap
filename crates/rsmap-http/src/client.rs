@@ -22,6 +22,15 @@ impl Method {
     }
 }
 
+/// HTTP authentication to attach to every request (`--auth-type`/`--auth-cred`).
+#[derive(Debug, Clone)]
+pub enum Auth {
+    /// `Authorization: Basic base64(user:pass)`.
+    Basic { user: String, pass: String },
+    /// `Authorization: Bearer <token>`.
+    Bearer(String),
+}
+
 /// A single outbound request.
 #[derive(Debug, Clone)]
 pub struct Request {
@@ -82,8 +91,14 @@ pub struct EngineConfig {
     pub follow_redirects: bool,
     /// User-Agent header value.
     pub user_agent: String,
-    /// Optional proxy URL (`--proxy`), e.g. `http://127.0.0.1:8080`.
+    /// Optional proxy URL (`--proxy`, or a SOCKS URL for `--tor`), e.g.
+    /// `http://127.0.0.1:8080` or `socks5h://127.0.0.1:9050`.
     pub proxy: Option<String>,
+    /// HTTP authentication sent on every request (`--auth-type`/`--auth-cred`).
+    pub auth: Option<Auth>,
+    /// Force HTTP/2 with prior knowledge (`--http2`): required for cleartext
+    /// h2c; over TLS reqwest already negotiates h2 via ALPN without it.
+    pub http2_prior_knowledge: bool,
 }
 
 impl Default for EngineConfig {
@@ -97,6 +112,8 @@ impl Default for EngineConfig {
             // A generic client string: never leak the operator's identity.
             user_agent: "RSMap/0.2".to_string(),
             proxy: None,
+            auth: None,
+            http2_prior_knowledge: false,
         }
     }
 }
@@ -123,6 +140,9 @@ impl Engine {
             .user_agent(cfg.user_agent.clone());
         if let Some(proxy) = &cfg.proxy {
             builder = builder.proxy(reqwest::Proxy::all(proxy)?);
+        }
+        if cfg.http2_prior_knowledge {
+            builder = builder.http2_prior_knowledge();
         }
         let client = builder.build()?;
         let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
@@ -162,6 +182,14 @@ impl Engine {
         })
     }
 
+    /// Fetch `url` and scrape the value of CSRF form field `field` from the
+    /// returned HTML (`--csrf-url`/`--csrf-token`). Shares this engine's cookie
+    /// store, so the token is bound to the same session as later requests.
+    pub async fn fetch_token(&self, url: &str, field: &str) -> Result<Option<String>, HttpError> {
+        let resp = self.send(&Request::get(url)).await?;
+        Ok(scrape_token(&resp.body, field))
+    }
+
     async fn send_once(&self, req: &Request) -> Result<Response, HttpError> {
         let mut headers = HeaderMap::new();
         for (k, v) in &req.headers {
@@ -178,6 +206,11 @@ impl Engine {
         if let Some(body) = &req.body {
             builder = builder.body(body.clone());
         }
+        match &self.cfg.auth {
+            Some(Auth::Basic { user, pass }) => builder = builder.basic_auth(user, Some(pass)),
+            Some(Auth::Bearer(token)) => builder = builder.bearer_auth(token),
+            None => {}
+        }
 
         let start = Instant::now();
         let resp = builder.send().await?;
@@ -190,5 +223,58 @@ impl Engine {
             body,
             elapsed,
         })
+    }
+}
+
+/// Scrape the value of a CSRF form field from an HTML page.
+///
+/// Handles `<input>`/`<meta>` with the name and value/content attributes in
+/// either order, single- or double-quoted. Returns the first match, or `None`
+/// if the field is absent.
+pub fn scrape_token(html: &str, field: &str) -> Option<String> {
+    let f = regex::escape(field);
+    // name="field" ... value="X"  (input) or ... content="X" (meta)
+    let name_first = format!(r#"(?is)name=["']?{f}["']?[^>]*?(?:value|content)=["']?([^"'>\s]+)"#);
+    // value="X" ... name="field"
+    let value_first =
+        format!(r#"(?is)(?:value|content)=["']?([^"'>\s]+)["']?[^>]*?name=["']?{f}["']?"#);
+    for pat in [name_first, value_first] {
+        if let Ok(re) = regex::Regex::new(&pat) {
+            if let Some(c) = re.captures(html).and_then(|c| c.get(1)) {
+                return Some(c.as_str().to_string());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod csrf_tests {
+    use super::scrape_token;
+
+    #[test]
+    fn scrapes_input_name_then_value() {
+        let html = r#"<form><input type="hidden" name="csrf_token" value="abc123"></form>"#;
+        assert_eq!(scrape_token(html, "csrf_token"), Some("abc123".to_string()));
+    }
+
+    #[test]
+    fn scrapes_input_value_then_name() {
+        let html = r#"<input value='v-9f8' name='csrf'>"#;
+        assert_eq!(scrape_token(html, "csrf"), Some("v-9f8".to_string()));
+    }
+
+    #[test]
+    fn scrapes_meta_content() {
+        let html = r#"<meta name="csrf-token" content="MetaTok42">"#;
+        assert_eq!(
+            scrape_token(html, "csrf-token"),
+            Some("MetaTok42".to_string())
+        );
+    }
+
+    #[test]
+    fn returns_none_when_absent() {
+        assert_eq!(scrape_token("<form></form>", "csrf_token"), None);
     }
 }

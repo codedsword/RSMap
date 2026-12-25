@@ -314,7 +314,7 @@ pub async fn establish<'a>(
         .iter()
         .filter(|p| place_in_scope(p.place, ctx.level))
     {
-        for boundary in default_boundaries() {
+        for boundary in ctx.boundaries() {
             if let Some(r) = try_point(ctx, param, boundary, &baseline).await? {
                 return Ok(Some(r));
             }

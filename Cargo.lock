@@ -1181,6 +1181,7 @@ name = "rsmap-http"
 version = "0.3.0"
 dependencies = [
  "anyhow",
+ "regex",
  "reqwest",
  "thiserror",
  "tokio",

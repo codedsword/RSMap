@@ -6,14 +6,14 @@ use crate::fingerprint;
 use crate::model::{InjectionPoint, Parameter};
 use crate::techniques::evaluate_pair;
 use anyhow::Result;
-use rsmap_payloads::{default_boundaries, generic::boolean_pairs, Technique};
+use rsmap_payloads::{generic::boolean_pairs, Technique};
 
 pub async fn probe(
     ctx: &DetectCtx,
     param: &Parameter,
     baseline: &Baseline,
 ) -> Result<Option<InjectionPoint>> {
-    for boundary in default_boundaries() {
+    for boundary in ctx.boundaries() {
         for pair in boolean_pairs() {
             // `OR` payloads are noisier/riskier; gate behind --risk >= 2.
             if pair.label.starts_with("OR") && ctx.risk < 2 {

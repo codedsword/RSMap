@@ -55,9 +55,17 @@ pub struct Target {
     pub params: Vec<Parameter>,
     /// Static headers to send on every request (not tested).
     pub headers: Vec<(String, String)>,
+    /// Parameters sent on every request but never tested (e.g. a `--csrf-token`
+    /// field). Placed into their `place` alongside `params`.
+    pub fixed: Vec<Parameter>,
 }
 
 impl Target {
+    /// Tested parameters followed by fixed (never-tested) ones.
+    fn all_params(&self) -> impl Iterator<Item = &Parameter> {
+        self.params.iter().chain(self.fixed.iter())
+    }
+
     /// Build a request in which `target` carries `injected_value` and every
     /// other parameter keeps its original value. All places are reassembled:
     /// GET into the query string, POST into a urlencoded body, Cookie/Header
@@ -76,7 +84,7 @@ impl Target {
         {
             let mut qp = url.query_pairs_mut();
             qp.clear();
-            for p in self.params.iter().filter(|p| p.place == Place::Get) {
+            for p in self.all_params().filter(|p| p.place == Place::Get) {
                 qp.append_pair(&p.name, &value_for(p));
             }
         }
@@ -87,8 +95,7 @@ impl Target {
         // Body (urlencoded POST).
         let mut body: Option<String> = None;
         let post: Vec<&Parameter> = self
-            .params
-            .iter()
+            .all_params()
             .filter(|p| p.place == Place::Post)
             .collect();
         if !post.is_empty() {
@@ -105,15 +112,14 @@ impl Target {
         // Headers: static + cookies + custom header params.
         let mut headers = self.headers.clone();
         let cookies: Vec<String> = self
-            .params
-            .iter()
+            .all_params()
             .filter(|p| p.place == Place::Cookie)
             .map(|p| format!("{}={}", p.name, value_for(p)))
             .collect();
         if !cookies.is_empty() {
             headers.push(("Cookie".to_string(), cookies.join("; ")));
         }
-        for p in self.params.iter().filter(|p| p.place == Place::Header) {
+        for p in self.all_params().filter(|p| p.place == Place::Header) {
             headers.push((p.name.clone(), value_for(p)));
         }
         if body.is_some()

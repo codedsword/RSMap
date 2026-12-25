@@ -8,7 +8,7 @@ clear module boundaries).
 > ⚠️ **Authorized testing only.** RSMap finds SQL injection vulnerabilities.
 > Use it solely against systems you own or are explicitly permitted to test.
 
-## Status — v0.3: multi-DBMS enumeration/extraction
+## Status — v0.4: evasion & request realism
 
 - Concurrent HTTP request engine; injection-point parsing from URL query,
   POST body, cookies, and raw request files (`-r`, Burp/log format).
@@ -19,6 +19,10 @@ clear module boundaries).
   `--current-user`, `--current-db`, `--users`, `--dbs`, `--tables`,
   `--columns`, `--dump`, `--sql-query`, `--sql-shell`) across **MySQL/
   MariaDB, PostgreSQL, Microsoft SQL Server, Oracle and SQLite**.
+- **Evasion & realism**: `--tamper` payload transforms (WAF bypass), a
+  `--level`/`--risk` matrix (wider boundaries/places vs. riskier payloads),
+  HTTP auth (`--auth-type basic|bearer`), anti-CSRF token handling
+  (`--csrf-token`), forced HTTP/2 (`--http2`), and Tor routing (`--tor`).
 - Drop-in sqlmap-style CLI flags, plus a `--output-format json` extra.
 
 Every (DBMS × applicable technique) combination is independently verified
@@ -68,6 +72,14 @@ rsmap -u 'http://host/login' --data 'user=admin&pw=x' \
 
 # From a saved raw HTTP request
 rsmap -r request.txt --force-ssl --batch
+
+# Evade a WAF, authenticate, and route over Tor
+rsmap -u 'http://host/vuln.php?id=1' --batch \
+      --tamper=space2comment,randomcase \
+      --auth-type basic --auth-cred 'user:pass' --tor
+
+# Test a CSRF-protected POST form (token re-read and resent each run)
+rsmap -u 'http://host/account' --data 'email=a@b.c' --csrf-token csrf_token --batch
 
 # Detect, then enumerate: banner, current DB, and the database list
 rsmap -u 'http://host/vuln.php?id=1' --batch --banner --current-db --dbs

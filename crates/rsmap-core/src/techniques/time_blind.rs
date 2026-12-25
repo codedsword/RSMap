@@ -9,7 +9,7 @@
 use crate::detect::{Baseline, DetectCtx};
 use crate::model::{InjectionPoint, Parameter};
 use anyhow::Result;
-use rsmap_payloads::{default_boundaries, dialect::Dialect, mysql, Boundary, Dbms, Technique};
+use rsmap_payloads::{dialect::Dialect, mysql, Boundary, Dbms, Technique};
 
 /// Fraction of the requested delay the response must exceed to count as a hit.
 const DELAY_FACTOR: f64 = 0.9;
@@ -32,7 +32,7 @@ pub async fn probe(
         return Ok(None);
     }
 
-    for boundary in default_boundaries() {
+    for boundary in ctx.boundaries() {
         // MySQL: richer payload set (SLEEP, nested subquery, stacked).
         for payload in mysql::time_delay_payloads(secs) {
             // `OR SLEEP(...)` can delay on every row; gate behind --risk >= 2.

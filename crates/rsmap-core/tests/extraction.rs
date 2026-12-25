@@ -52,6 +52,8 @@ fn make_ctx(uri: &str, techniques: Vec<Technique>) -> DetectCtx {
         follow_redirects: true,
         user_agent: "RSMap-test".to_string(),
         proxy: None,
+        auth: None,
+        http2_prior_knowledge: false,
     };
     DetectCtx {
         engine: Engine::new(cfg).unwrap(),
@@ -62,6 +64,7 @@ fn make_ctx(uri: &str, techniques: Vec<Technique>) -> DetectCtx {
         risk: 1,
         time_sec: 1,
         match_opts: MatchOpts::default(),
+        tamper: Vec::new(),
         union_cols_max: 3,
     }
 }
