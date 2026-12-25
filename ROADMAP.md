@@ -27,7 +27,7 @@
   explicitly deferred (digest/NTLM auth, per-request single-use CSRF refresh,
   the wider sqlmap tamper library).
 - **v0.5 — Advanced retrieval & optimization**: DNS exfiltration, session
-  resume, prefetch/caching.
+  resume, prefetch/caching. ✅
 - **v0.6 — File & OS access**: `--file-read/-write`, `--os-shell`, `--os-cmd`.
 - **v0.7 — Full coverage & parity hardening**: remaining DBMSes, WAF
   fingerprinting, `--crawl`/`--forms`, parity test suite vs upstream.
