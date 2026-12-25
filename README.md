@@ -31,6 +31,30 @@ Implemented:
 Not yet implemented (see roadmap): more DBMS payload packs for enumeration,
 tamper/evasion, file/OS access.
 
+## Installation
+
+**Prerequisite:** a Rust toolchain, 1.80 or newer ([rustup.rs](https://rustup.rs)).
+
+RSMap is not yet published to crates.io and there are no prebuilt release
+binaries — install it from source. From a clone of this repository:
+
+```sh
+# Install the `rsmap` binary onto your PATH (~/.cargo/bin by default)
+cargo install --path crates/rsmap-cli
+
+rsmap --help          # verify
+```
+
+To update later, pull the latest changes and re-run the same command with
+`--force`. To uninstall:
+
+```sh
+cargo uninstall rsmap-cli
+```
+
+If you'd rather not install it globally, build a standalone binary instead (see
+**Build**) and run `./target/release/rsmap`.
+
 ## Build
 
 ```sh
