@@ -149,6 +149,11 @@ pub struct Args {
     #[arg(long = "batch", action = ArgAction::SetTrue)]
     pub batch: bool,
 
+    /// Session file: resume a prior run's confirmed injection points from here
+    /// (skipping re-detection) and save this run's points to it afterwards.
+    #[arg(short = 's', long = "session", value_name = "FILE")]
+    pub session: Option<String>,
+
     /// Output format.
     #[arg(long = "output-format", value_enum, default_value_t = OutputFormat::Text)]
     pub output_format: OutputFormat,

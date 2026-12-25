@@ -2,13 +2,13 @@
 //! detection report.
 
 use rsmap_http::{Method, Request};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fmt;
 
 pub use rsmap_payloads::{Boundary, Dbms, Technique};
 
 /// Where a parameter lives in the request. Mirrors sqlmap's "place" concept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Place {
     /// URL query string (`?id=1`).
     Get,
@@ -154,7 +154,7 @@ impl Target {
 }
 
 /// A confirmed injectable point.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InjectionPoint {
     pub place: Place,
     pub parameter: String,
@@ -171,7 +171,7 @@ pub struct InjectionPoint {
 }
 
 /// The full outcome of a detection run.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DetectionReport {
     pub url: String,
     pub points: Vec<InjectionPoint>,
@@ -185,6 +185,11 @@ impl DetectionReport {
     /// Serialize to pretty JSON.
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Parse a report back from JSON (used to resume a saved `--session`).
+    pub fn from_json(s: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(s)
     }
 }
 
@@ -267,5 +272,33 @@ impl fmt::Display for DetectionReport {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detection_report_json_round_trip() {
+        let report = DetectionReport {
+            url: "http://h/vuln?id=1".to_string(),
+            points: vec![InjectionPoint {
+                place: Place::Get,
+                parameter: "id".to_string(),
+                technique: Technique::BooleanBlind,
+                dbms: Some(Dbms::MySql),
+                payload: "1 AND 1=1".to_string(),
+                boundary: "numeric".to_string(),
+                confidence: 0.95,
+                note: "ratio 0.8".to_string(),
+            }],
+        };
+        let back = DetectionReport::from_json(&report.to_json()).unwrap();
+        assert_eq!(back.url, report.url);
+        assert_eq!(back.points.len(), 1);
+        assert_eq!(back.points[0].parameter, "id");
+        assert_eq!(back.points[0].technique, Technique::BooleanBlind);
+        assert_eq!(back.points[0].dbms, Some(Dbms::MySql));
     }
 }

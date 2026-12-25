@@ -64,7 +64,22 @@ async fn main() -> Result<()> {
     }
 
     let ctx = build_context(&args, target, engine, tamper)?;
-    let report = rsmap_core::run_detection(&ctx).await?;
+    // Session resume (v0.5): reuse a prior run's confirmed points instead of
+    // re-scanning, when a readable `--session` file is present.
+    let report = match load_session(&args) {
+        Some(r) => {
+            eprintln!(
+                "[*] resumed {} injection point(s) from session",
+                r.points.len()
+            );
+            r
+        }
+        None => {
+            let r = rsmap_core::run_detection(&ctx).await?;
+            save_session(&args, &r);
+            r
+        }
+    };
     report::print_report(&report, args.output_format);
 
     // Enumeration/extraction (v0.2): only meaningful if a point was confirmed.
@@ -141,6 +156,30 @@ fn build_enum_request(args: &Args) -> EnumRequest {
             .as_ref()
             .map(|s| s.split(',').map(|c| c.trim().to_string()).collect()),
         sql_query: args.sql_query.clone(),
+    }
+}
+
+/// Load confirmed injection points from a `--session` file. A missing file
+/// means a fresh run; a corrupt one is warned about and re-detected rather than
+/// treated as fatal.
+fn load_session(args: &Args) -> Option<rsmap_core::DetectionReport> {
+    let path = args.session.as_deref()?;
+    let data = std::fs::read_to_string(path).ok()?;
+    match rsmap_core::DetectionReport::from_json(&data) {
+        Ok(r) => Some(r),
+        Err(e) => {
+            eprintln!("[!] ignoring unreadable session {path}: {e}");
+            None
+        }
+    }
+}
+
+/// Write this run's injection points to the `--session` file, if one was given.
+fn save_session(args: &Args, report: &rsmap_core::DetectionReport) {
+    if let Some(path) = args.session.as_deref() {
+        if let Err(e) = std::fs::write(path, report.to_json()) {
+            eprintln!("[!] could not write session {path}: {e}");
+        }
     }
 }
 
