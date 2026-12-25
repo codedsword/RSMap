@@ -34,6 +34,13 @@ pub static ERROR_SIGNATURES: Lazy<Vec<ErrorSignature>> = Lazy::new(|| {
         (Dbms::PostgreSql, r"PG::SyntaxError:"),
         (Dbms::PostgreSql, r"org\.postgresql\.util\.PSQLException"),
         (Dbms::PostgreSql, r"ERROR:\s\ssyntax error at or near"),
+        // Distinctively PostgreSQL; also the exact message our own
+        // error-based payloads trigger (a failed CAST), so error-based
+        // detection depends on recognizing it. Missing this live against a
+        // real PostgreSQL target silently blocked error-based entirely, even
+        // though retrieval through the channel already worked once past the
+        // gate.
+        (Dbms::PostgreSql, r"invalid input syntax for"),
         // Microsoft SQL Server
         (Dbms::MsSql, r"Driver.*? SQL[\-\_\ ]*Server"),
         (Dbms::MsSql, r"OLE DB.*? SQL Server"),
@@ -105,6 +112,15 @@ mod tests {
     #[test]
     fn detects_postgres_error() {
         let body = "Query failed: ERROR:  syntax error at or near \"x\"";
+        assert_eq!(match_error(body), Some(Dbms::PostgreSql));
+    }
+
+    #[test]
+    fn detects_postgres_invalid_input_syntax_error() {
+        // The exact phrasing seen live against a real PostgreSQL 16 target,
+        // via a driver (psycopg2) that reformats the message and drops the
+        // "ERROR:" prefix the other PostgreSQL patterns rely on.
+        let body = "Database error: invalid input syntax for type integer: \"~x~\"";
         assert_eq!(match_error(body), Some(Dbms::PostgreSql));
     }
 

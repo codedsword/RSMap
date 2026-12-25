@@ -39,16 +39,22 @@ pub fn version_expr() -> &'static str {
 /// Active fingerprint probes unique (or near-unique) to MySQL. Each is a
 /// boolean condition that is TRUE only on MySQL/MariaDB; pairing the TRUE and
 /// an always-FALSE variant distinguishes MySQL from other backends.
+///
+/// The one-time inline version-comment probe (`/*!50000...*/`) was removed:
+/// verified live against PostgreSQL and MSSQL, it produced a false positive —
+/// every mainstream engine treats `/* ... */` as an ordinary comment
+/// regardless of the `!NNNNN` marker, so the true/false divergence came from
+/// the leading `1=1`/`1=2` outside the comment, not from MySQL executing the
+/// version-gated content. It never proved MySQL at all.
 pub fn fingerprint_probes() -> &'static [(&'static str, &'static str)] {
     &[
-        // MySQL inline version comment: executed only by MySQL.
-        (" AND 1=1/*!50000AND 1=1*/", " AND 1=2/*!50000AND 1=1*/"),
         // CONNECTION_ID() exists on MySQL.
         (
             " AND CONNECTION_ID()=CONNECTION_ID()",
             " AND CONNECTION_ID()=0",
         ),
-        // @@version_compile_os is MySQL-specific.
+        // LENGTH(@@version): MySQL has both; MSSQL has @@version but not
+        // LENGTH() (it's LEN()), and no other back-end has @@version at all.
         (" AND LENGTH(@@version)>0", " AND LENGTH(@@version)<0"),
     ]
 }

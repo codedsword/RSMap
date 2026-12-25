@@ -4,7 +4,19 @@
 use crate::detect::{Baseline, DetectCtx};
 use crate::model::{InjectionPoint, Parameter};
 use anyhow::Result;
-use rsmap_payloads::{default_boundaries, errors::match_error, mysql, Technique};
+use rsmap_payloads::{default_boundaries, dialect::Dialect, errors::match_error, Dbms, Technique};
+
+/// Every back-end with its own error-based payloads (mirrors
+/// `fingerprint::CANDIDATES`), tried in turn since the DBMS isn't known yet
+/// at this point — passive signature matching on the response is what
+/// identifies it.
+const CANDIDATES: &[Dbms] = &[
+    Dbms::MySql,
+    Dbms::PostgreSql,
+    Dbms::MsSql,
+    Dbms::Oracle,
+    Dbms::Sqlite,
+];
 
 pub async fn probe(
     ctx: &DetectCtx,
@@ -30,15 +42,19 @@ pub async fn probe(
         }
     }
 
-    // 2) Structured error-based payloads (extractvalue/updatexml/double-query),
-    //    framed by each boundary. These are stronger and MySQL-specific.
+    // 2) Structured, per-DBMS error-based payloads (extractvalue/updatexml,
+    //    a failed CAST, ...), framed by each boundary. Each candidate's own
+    //    payloads are tried since the DBMS isn't known yet.
     for boundary in default_boundaries() {
-        for payload in mysql::error_payloads(mysql::version_expr()) {
-            let value = ctx.inject(param, boundary, &payload);
-            let resp = ctx.request(param, &value).await?;
-            if let Some(dbms) = new_error(&resp.body, baseline_error) {
-                let full = format!("{}{}{}", boundary.prefix, payload, boundary.suffix);
-                return Ok(Some(found(param, full, boundary.label, dbms, 0.92)));
+        for &candidate in CANDIDATES {
+            let dialect = Dialect::for_dbms(candidate);
+            for payload in dialect.error_payloads(&dialect.banner()) {
+                let value = ctx.inject(param, boundary, &payload);
+                let resp = ctx.request(param, &value).await?;
+                if let Some(dbms) = new_error(&resp.body, baseline_error) {
+                    let full = format!("{}{}{}", boundary.prefix, payload, boundary.suffix);
+                    return Ok(Some(found(param, full, boundary.label, dbms, 0.92)));
+                }
             }
         }
     }

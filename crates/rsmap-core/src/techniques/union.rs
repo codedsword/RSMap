@@ -4,6 +4,7 @@
 use crate::detect::{Baseline, DetectCtx};
 use crate::fingerprint;
 use crate::model::{InjectionPoint, Parameter};
+use crate::techniques::marker_reflected;
 use anyhow::Result;
 use rsmap_payloads::{default_boundaries, generic::union_nulls, Technique};
 
@@ -30,8 +31,11 @@ pub async fn probe(
                 let resp = ctx.request(param, &value).await?;
 
                 // The marker must appear in the injected page but not the
-                // baseline (guards against it being echoed unconditionally).
-                if resp.body.contains(&mk) && !baseline.response.body.contains(&mk) {
+                // baseline (guards against it being echoed unconditionally),
+                // and the page must still look like a real result (not the
+                // value merely echoed inside a DB error — see
+                // `marker_reflected`'s doc comment).
+                if marker_reflected(&resp, &mk, baseline) && !baseline.response.body.contains(&mk) {
                     let dbms = fingerprint::detect_dbms(ctx, param, boundary, baseline).await?;
                     return Ok(Some(InjectionPoint {
                         place: param.place,
