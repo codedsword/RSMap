@@ -832,3 +832,40 @@ async fn mssql_stacked_time_blind_retrieves_banner() {
     assert_eq!(report.dbms, Some(Dbms::MsSql));
     assert_eq!(report.banner.as_deref(), Some(BANNER));
 }
+
+// ---------------------------------------------------------------------------
+// Retrieval cache (v0.5): a repeated scalar read is served from memory, so the
+// expensive char-by-char search runs only once per distinct expression.
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn retrieval_cache_avoids_refetching_same_scalar() {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .respond_with(BooleanResponder)
+        .mount(&server)
+        .await;
+
+    let ctx = make_ctx(&server.uri(), vec![Technique::BooleanBlind]);
+    let retriever = rsmap_core::extract::establish(&ctx, None)
+        .await
+        .unwrap()
+        .expect("a boolean channel should establish");
+
+    let first = retriever.retrieve_string("DATABASE()").await.unwrap();
+    assert_eq!(first.as_deref(), Some(CURRENT_DB));
+    let after_first = server.received_requests().await.unwrap().len();
+
+    // Second identical read must hit the cache: zero new HTTP requests.
+    let second = retriever.retrieve_string("DATABASE()").await.unwrap();
+    assert_eq!(second, first);
+    let after_second = server.received_requests().await.unwrap().len();
+    assert_eq!(
+        after_first, after_second,
+        "a cached re-read must send no further requests"
+    );
+    assert!(
+        after_first > 0,
+        "the first read must actually hit the server"
+    );
+}

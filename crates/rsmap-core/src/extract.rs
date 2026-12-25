@@ -22,6 +22,8 @@ use rsmap_http::{PageSignature, Response};
 use rsmap_payloads::{
     default_boundaries, dialect::Dialect, generic::union_exprs, Boundary, Dbms, Technique,
 };
+use std::collections::HashMap;
+use std::sync::Mutex;
 
 /// Markers framing a UNION-surfaced value so it can be sliced out of the
 /// page. Quote-free literal forms are built per-dialect (see
@@ -78,6 +80,11 @@ pub struct Retriever<'a> {
     strategy: Strategy,
     dialect: Dialect,
     pub dbms: Dbms,
+    /// Memoized scalar reads for this run. The blind engine re-reads the same
+    /// expression repeatedly (e.g. current-db drives tables→columns→dump), and
+    /// each read is a full char-by-char search; results are deterministic
+    /// within a run, so a cached hit is exact.
+    cache: Mutex<HashMap<String, Option<String>>>,
 }
 
 impl<'a> Retriever<'a> {
@@ -92,11 +99,19 @@ impl<'a> Retriever<'a> {
     /// Read the value of a SQL scalar expression, or `None` if it is NULL/empty
     /// or could not be surfaced.
     pub async fn retrieve_string(&self, expr: &str) -> Result<Option<String>> {
-        match &self.strategy {
+        if let Some(v) = self.cache.lock().unwrap().get(expr) {
+            return Ok(v.clone());
+        }
+        let value = match &self.strategy {
             Strategy::Union { cols, pos } => self.retrieve_union(expr, *cols, *pos).await,
             Strategy::ErrorBased => self.retrieve_error(expr).await,
             Strategy::Boolean { .. } | Strategy::Time { .. } => self.retrieve_blind(expr).await,
-        }
+        }?;
+        self.cache
+            .lock()
+            .unwrap()
+            .insert(expr.to_string(), value.clone());
+        Ok(value)
     }
 
     /// Read a value expected to be a non-negative integer (row counts). A NULL
@@ -352,6 +367,7 @@ async fn try_point<'a>(
                 strategy: Strategy::Union { cols, pos },
                 dialect,
                 dbms,
+                cache: Mutex::new(HashMap::new()),
             }));
         }
     }
@@ -369,6 +385,7 @@ async fn try_point<'a>(
                 },
                 dialect,
                 dbms,
+                cache: Mutex::new(HashMap::new()),
             }));
         }
     }
@@ -381,6 +398,7 @@ async fn try_point<'a>(
             strategy: Strategy::ErrorBased,
             dialect,
             dbms,
+            cache: Mutex::new(HashMap::new()),
         }));
     }
 
@@ -398,6 +416,7 @@ async fn try_point<'a>(
                 },
                 dialect,
                 dbms,
+                cache: Mutex::new(HashMap::new()),
             }));
         }
     }
