@@ -204,8 +204,9 @@ def main():
         s_t = sm_techniques(s_out)
         rec(f"{name}: techniques", "".join(sorted(r_t)), "".join(sorted(s_t)),
             "BETU", r_t == {"B", "E", "U", "T"} and r_t == s_t)
-        rec(f"{name}: dbms", r_dbms, "MySQL" if "MySQL" in s_out or s_t else "?",
-            "MySQL", r_dbms == "MySql")
+        s_dbms_ok = "MySQL" in s_out or bool(s_t)
+        rec(f"{name}: dbms", r_dbms, "MySQL" if s_dbms_ok else "?",
+            "MySQL", r_dbms == "MySql" and s_dbms_ok)
 
     # ---- B. enumeration parity (vs truth) ----
     F = rsmap_enum()
@@ -223,17 +224,6 @@ def main():
         "columns": sm_columns(s_out),
         "dump": sm_dump_csv(),
     }
-
-    def cmp_set(key, rsv, smv, tv, norm=lambda x: x):
-        r_ok = norm(rsv) == norm(tv)
-        both = rsv is not None and smv is not None
-        s_ok = both and norm(smv) == norm(tv)
-        rec(f"enum: {key}",
-            f"{len(rsv)} items" if isinstance(rsv, set) else rsv,
-            ("UNPARSED" if smv is None else (f"{len(smv)} items" if isinstance(smv, set) else smv)),
-            f"{len(tv)} items" if isinstance(tv, set) else tv,
-            r_ok and (s_ok or smv is None and False))
-        return r_ok, s_ok
 
     # banner: compare on the MariaDB version prefix
     rec("enum: banner",
