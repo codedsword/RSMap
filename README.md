@@ -29,6 +29,8 @@ Every (DBMS × applicable technique) combination is independently verified
 against a live target, not just the mock-oracle test suite — see
 [PROGRESS.md](PROGRESS.md) for the verification matrix and the real bugs it
 found and fixed. See [ROADMAP.md](ROADMAP.md) for what's not implemented yet.
+See [BENCHMARKS.md](BENCHMARKS.md) for measured wall-time and memory vs
+sqlmap on the testbox target.
 
 ## Installation
 
