@@ -121,6 +121,14 @@ endpoint per technique; no real host is ever contacted. See
 [PROGRESS.md](PROGRESS.md) for the separate, one-off live-target
 verification this suite can't do on its own (real DBMS quirks).
 
+## Benchmarks
+
+RSMap uses ~5-6x less peak memory than sqlmap and is faster on every
+measured scenario but one (time-blind at `--threads 1`, where rsmap's
+concurrency flips the result in its favor at `--threads 8`). See
+[BENCHMARKS.md](BENCHMARKS.md) for the full methodology and per-scenario
+numbers.
+
 ## License
 
 GPL-2.0-or-later, matching sqlmap's license.
