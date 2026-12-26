@@ -7,6 +7,7 @@ use crate::detect::DetectCtx;
 use crate::extract::{self, Retriever};
 use crate::model::{Dbms, DumpTable, EnumReport, InjectionPoint, TableColumns};
 use anyhow::Result;
+use futures::future;
 use rsmap_payloads::dialect::split_row;
 
 /// Hard cap on rows/entries read for any single list, to bound request volume.
@@ -147,12 +148,15 @@ async fn resolve_columns(
     let count = retriever
         .retrieve_count(&d.columns_count(db, table))
         .await?;
+    let n = count.min(LIST_CAP);
+    // Every column's name/type is an independent read; fetch them concurrently
+    // (bounded by the engine's own `--threads` semaphore, a no-op at its
+    // default of 1) instead of one request at a time.
+    let exprs: Vec<String> = (0..n).map(|i| d.column_at(db, table, i)).collect();
+    let results = future::join_all(exprs.iter().map(|e| retriever.retrieve_string(e))).await;
     let mut typed: Vec<(String, String)> = Vec::new();
-    for i in 0..count.min(LIST_CAP) {
-        if let Some(entry) = retriever
-            .retrieve_string(&d.column_at(db, table, i))
-            .await?
-        {
+    for entry in results {
+        if let Some(entry) = entry? {
             let (name, ty) = entry.split_once(' ').unwrap_or((entry.as_str(), ""));
             typed.push((name.to_string(), ty.to_string()));
         }
@@ -178,11 +182,18 @@ async fn dump_table(
     cols: &[String],
 ) -> Result<DumpTable> {
     let d = retriever.dialect();
-    let n = retriever.retrieve_count(&d.dump_count(db, table)).await?;
-    let mut rows = Vec::new();
-    for i in 0..n.min(LIST_CAP) {
-        let expr = d.dump_row_at(db, table, cols, i);
-        match retriever.retrieve_string(&expr).await? {
+    let n = retriever
+        .retrieve_count(&d.dump_count(db, table))
+        .await?
+        .min(LIST_CAP);
+    // Every row is an independent read; fetch them concurrently (bounded by
+    // the engine's own `--threads` semaphore) instead of one at a time.
+    // `join_all` preserves input order, so rows still come back in order.
+    let exprs: Vec<String> = (0..n).map(|i| d.dump_row_at(db, table, cols, i)).collect();
+    let results = future::join_all(exprs.iter().map(|e| retriever.retrieve_string(e))).await;
+    let mut rows = Vec::with_capacity(n);
+    for r in results {
+        match r? {
             Some(raw) => rows.push(split_row(&raw, cols.len())),
             None => rows.push(vec![None; cols.len()]),
         }
@@ -237,9 +248,11 @@ where
     F: Fn(usize) -> String,
 {
     let n = retriever.retrieve_count(count_expr).await?.min(LIST_CAP);
+    let exprs: Vec<String> = (0..n).map(at).collect();
+    let results = future::join_all(exprs.iter().map(|e| retriever.retrieve_string(e))).await;
     let mut out = Vec::with_capacity(n);
-    for i in 0..n {
-        if let Some(v) = retriever.retrieve_string(&at(i)).await? {
+    for v in results {
+        if let Some(v) = v? {
             out.push(v);
         }
     }

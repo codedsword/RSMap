@@ -10,6 +10,7 @@ rsmap-http.workspace = true
 rsmap-payloads.workspace = true
 tokio.workspace = true
 reqwest.workspace = true
+futures.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

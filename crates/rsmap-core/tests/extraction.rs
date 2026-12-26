@@ -189,6 +189,17 @@ fn value_of(expr_raw: &str) -> Option<String> {
     None
 }
 
+/// Evaluate a captured char-code comparison: `op` is `>` (numeric bisection)
+/// or `IN` ([`extract::frequency_order`]'s set-membership search), `nums` is
+/// the matched digit(s) (comma-separated for `IN`).
+fn eval_char_op(op: &str, nums: &str, code: i64) -> bool {
+    if op == "IN" {
+        nums.split(',').any(|n| n.parse::<i64>().unwrap() == code)
+    } else {
+        code > nums.parse::<i64>().unwrap()
+    }
+}
+
 /// Decide whether an injected boolean condition is true against the oracle.
 fn truthy(id: &str) -> bool {
     // A trailing PostgreSQL `::text` cast (see `Dialect::length`'s doc
@@ -205,31 +216,36 @@ fn truthy(id: &str) -> bool {
         s.trim_end_matches("::text").to_string()
     };
 
-    // ASCII(SUBSTRING((expr),pos,1)) > n (MySQL/MSSQL comma form).
-    let char_re = Regex::new(r"ASCII\(SUBSTRING\((.*),(\d+),1\)\)>(-?\d+)").unwrap();
+    // ASCII(SUBSTRING((expr),pos,1)) > n, or IN (n1,n2,...) (MySQL/MSSQL comma form).
+    let char_re =
+        Regex::new(r"ASCII\(SUBSTRING\((.*),(\d+),1\)\)\s*(>|IN)\s*\(?(-?[\d,]+)\)?").unwrap();
     if let Some(c) = char_re.captures(id) {
         let v = value_of(&strip_cast(&c[1])).unwrap_or_default();
         let pos: usize = c[2].parse().unwrap();
-        let n: i64 = c[3].parse().unwrap();
         let code = v.as_bytes().get(pos - 1).map(|b| *b as i64).unwrap_or(0);
-        return code > n;
+        return eval_char_op(&c[3], &c[4], code);
     }
-    // ASCII(SUBSTRING(expr FROM pos FOR 1)) > n (PostgreSQL/SQL-standard form).
-    let char_re_from = Regex::new(r"ASCII\(SUBSTRING\((.*) FROM (\d+) FOR 1\)\)>(-?\d+)").unwrap();
+    // ASCII(SUBSTRING(expr FROM pos FOR 1)) > n, or IN (...) (PostgreSQL/SQL-standard form).
+    let char_re_from =
+        Regex::new(r"ASCII\(SUBSTRING\((.*) FROM (\d+) FOR 1\)\)\s*(>|IN)\s*\(?(-?[\d,]+)\)?")
+            .unwrap();
     if let Some(c) = char_re_from.captures(id) {
         let v = value_of(&strip_cast(&c[1])).unwrap_or_default();
         let pos: usize = c[2].parse().unwrap();
-        let n: i64 = c[3].parse().unwrap();
         let code = v.as_bytes().get(pos - 1).map(|b| *b as i64).unwrap_or(0);
-        return code > n;
+        return eval_char_op(&c[3], &c[4], code);
     }
     // LENGTH(expr) <op> n (MySQL/PostgreSQL/Oracle/SQLite) or LEN(expr) (MSSQL).
-    let len_re = Regex::new(r"(?:LENGTH|LEN)\((.*)\)([<>])(-?\d+)").unwrap();
+    let len_re = Regex::new(r"(?:LENGTH|LEN)\((.*)\)(<=|>|<)(-?\d+)").unwrap();
     if let Some(c) = len_re.captures(id) {
         let v = value_of(&strip_cast(&c[1])).unwrap_or_default();
         let len = v.len() as i64;
         let n: i64 = c[3].parse().unwrap();
-        return if &c[2] == ">" { len > n } else { len < n };
+        return match &c[2] {
+            ">" => len > n,
+            "<=" => len <= n,
+            _ => len < n,
+        };
     }
     // Fingerprint / plain boolean fallback.
     if id.contains("1=2") || id.contains("'a'='b'") {
