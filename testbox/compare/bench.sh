@@ -8,6 +8,7 @@ command -v sqlmap >/dev/null || { echo "sqlmap not on PATH"; exit 1; }
 curl -s -o /dev/null "$BASE/" || { echo "app not up (bin/start-app.sh)"; exit 1; }
 
 RUNS="${1:-5}"
+THREADS="${2:-1}"
 RSMAP="$REPO/target/release/rsmap"
 SQLMAP_OUT="$OUT/sqlmap"
 BENCH_OUT="$OUT/bench"
@@ -44,9 +45,9 @@ for s in "${scenarios[@]}"; do
   rargs="${rest%%|*}"; sargs="${rest#*|}"
   for i in $(seq 1 "$RUNS"); do
     # shellcheck disable=SC2086
-    run_one "$RSMAP" rsmap "$name" "$i" $rargs --output-format json
+    run_one "$RSMAP" rsmap "$name" "$i" $rargs --threads "$THREADS" --output-format json
     # shellcheck disable=SC2086
-    run_one sqlmap sqlmap "$name" "$i" $sargs --flush-session -v0 --output-dir "$SQLMAP_OUT"
+    run_one sqlmap sqlmap "$name" "$i" $sargs --threads "$THREADS" --flush-session -v0 --output-dir "$SQLMAP_OUT"
   done
   echo "done: $name"
 done
