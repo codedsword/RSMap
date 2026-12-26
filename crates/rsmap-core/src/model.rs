@@ -114,7 +114,7 @@ impl Target {
         let cookies: Vec<String> = self
             .all_params()
             .filter(|p| p.place == Place::Cookie)
-            .map(|p| format!("{}={}", p.name, value_for(p)))
+            .map(|p| format!("{}={}", p.name, encode_cookie_value(&value_for(p))))
             .collect();
         if !cookies.is_empty() {
             headers.push(("Cookie".to_string(), cookies.join("; ")));
@@ -151,6 +151,31 @@ impl Target {
             Request::get(self.base_url.to_string())
         }
     }
+}
+
+/// Percent-encode bytes outside RFC 6265's `cookie-octet` (no `;`, `,`,
+/// `"`, `\`, whitespace or control bytes) so a payload containing one of
+/// them — e.g. a stacked-query sleep (`;WAITFOR DELAY...`) or any payload
+/// with a space — survives as a single, intact cookie-pair instead of being
+/// truncated at the first `;` by the receiving parser. Mirrors the encoding
+/// GET/POST params already get via `query_pairs_mut`/`form_urlencoded`, on
+/// the same assumption that the app decodes it back (as PHP, Python and
+/// most frameworks do for cookies) before it reaches the SQL layer.
+/// Verified live: an un-encoded MySQL stacked time-blind payload
+/// (`;SELECT SLEEP(5)-- -`) sent raw in a Cookie value was truncated at the
+/// `;` by a representative raw cookie parser (`testbox/app`'s `_cookie()`,
+/// PHP-like), silently never reaching the database.
+fn encode_cookie_value(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        let safe = matches!(b, 0x21 | 0x23..=0x2b | 0x2d..=0x3a | 0x3c..=0x5b | 0x5d..=0x7e);
+        if safe {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// A confirmed injectable point.
@@ -267,5 +292,49 @@ impl fmt::Display for DetectionReport {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod cookie_tests {
+    use super::*;
+    use rsmap_http::Method;
+
+    fn cookie_header(value: &str) -> String {
+        let target = Target {
+            base_url: url::Url::parse("http://t/pref").unwrap(),
+            method: Method::Get,
+            params: vec![Parameter {
+                place: Place::Cookie,
+                name: "uid".into(),
+                value: "1".into(),
+            }],
+            headers: Vec::new(),
+            fixed: Vec::new(),
+        };
+        let p = &target.params[0];
+        let req = target.build_request(p, value);
+        req.headers
+            .iter()
+            .find(|(k, _)| k == "Cookie")
+            .map(|(_, v)| v.clone())
+            .unwrap()
+    }
+
+    #[test]
+    fn plain_cookie_value_is_untouched() {
+        assert_eq!(cookie_header("42"), "uid=42");
+    }
+
+    #[test]
+    fn stacked_query_semicolon_is_encoded_not_truncating() {
+        // A raw `;` would be read by a real Cookie parser as the start of a
+        // second cookie pair, silently dropping everything after it (see
+        // `encode_cookie_value`'s doc comment — verified live against
+        // testbox's PHP-like parser). Encoded, the whole payload survives as
+        // one cookie-pair for a server that URL-decodes cookie values.
+        let header = cookie_header("1;WAITFOR DELAY '0:0:5'-- -");
+        assert_eq!(header, "uid=1%3BWAITFOR%20DELAY%20'0:0:5'--%20-");
+        assert!(!header.contains(';'), "no raw ';' left to split on");
     }
 }
