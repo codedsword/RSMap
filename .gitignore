@@ -6,5 +6,7 @@ Cargo.lock.orig
 /CLAUDE.md
 /HANDOFF.md
 
-# Local-only live test harness (vulnerable box + sqlmap parity)
-testbox/
+# testbox/ harness is tracked; only its generated/runtime state is not
+testbox/mysql-data/
+testbox/.venv/
+testbox/out/
